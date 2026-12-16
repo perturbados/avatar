@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -201,8 +202,19 @@ export function CreateOrderForm({
 
       <Label className="flex items-start gap-3 font-normal leading-relaxed text-muted-foreground">
         <Checkbox checked={consent} onCheckedChange={(v) => setConsent(v === true)} className="mt-0.5" />
-        Tenho direito de uso desta foto e autorizo o processamento dela para gerar o personagem. A foto original é apagada
-        automaticamente em até 7 dias.
+        <span>
+          Tenho direito de uso desta foto e autorizo o processamento dela para gerar o personagem. A foto original é
+          apagada automaticamente em até 7 dias. Sei que o reembolso por desistência só é possível antes de gerar a
+          primeira imagem. Li e concordo com os{" "}
+          <Link href="/termos" target="_blank" className="text-primary underline">
+            Termos de uso
+          </Link>{" "}
+          e a{" "}
+          <Link href="/privacidade" target="_blank" className="text-primary underline">
+            Política de privacidade
+          </Link>
+          .
+        </span>
       </Label>
 
       <Button type="submit" size="lg" className="h-11 w-full text-base" disabled={submitting}>

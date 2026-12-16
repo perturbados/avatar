@@ -125,9 +125,19 @@ export async function createOrder(input: {
 /** Compra de um pacote de poses extras para um personagem pronto. Gera um pedido próprio, pago à parte. */
 export async function createCreditsOrder(user: SessionUser, parent: Order) {
   if (parent.kind !== "character" || parent.user_id !== user.id) throw new ForbiddenError("Só o dono do personagem pode comprar poses.");
+  if (parent.status === "refunded") throw new UserError("Este pedido foi reembolsado.");
   if (!parent.result_attempt) throw new UserError("O personagem ainda não ficou pronto.");
-  await checkPendingLimit(user);
-  const amount = await chargeFor(user);
+  // o dono do projeto (ADMIN_OWNER) libera mais imagens sem pagar, com as mesmas travas do pedido grátis
+  const free = isOwner(user) && (await confirmAdminRealtime(user.id));
+  if (free) {
+    const since = new Date(Date.now() - 86_400_000).toISOString();
+    if ((await repo.countGrantsSince(user.id, since)) >= env().ADMIN_FREE_DAILY_LIMIT) {
+      throw new ForbiddenError(`Limite de ${env().ADMIN_FREE_DAILY_LIMIT} gerações grátis em 24h atingido.`);
+    }
+  } else {
+    await checkPendingLimit(user);
+  }
+  const amount = free ? 0 : await chargeFor(user);
   const id = crypto.randomUUID();
   await repo.createOrder({
     id,
@@ -135,13 +145,19 @@ export async function createCreditsOrder(user: SessionUser, parent: Order) {
     parent_id: parent.id,
     user_id: user.id,
     email: user.email,
+    granted_by: free ? user.id : null,
     package: "credits",
     poses: [],
     credits_qty: IMAGES_PER_PACKAGE,
     amount_cents: amount,
-    payment_provider: payments().name,
+    payment_provider: free ? "admin_grant" : payments().name,
   });
-  return id;
+  if (free) {
+    await repo.markPaid(id, `grant_${id}`);
+    await repo.completeCreditsOrder(id);
+    await alertOps(`Dono ${user.email} (${user.id}) liberou +${IMAGES_PER_PACKAGE} imagens sem pagamento no pedido ${parent.id}.`);
+  }
+  return { id, free };
 }
 
 /** Dono do pedido ou admin. */
@@ -307,6 +323,7 @@ const tidyText = (t: string | undefined) => (t ?? "").replace(/\s+/g, " ").trim(
  */
 export async function requestCustomPose(order: Order, user: SessionUser, input: ImageInput) {
   if (order.kind !== "character" || order.user_id !== user.id) throw new ForbiddenError("Só o dono do personagem pode gerar imagens.");
+  if (order.status === "refunded") throw new UserError("Este pedido foi reembolsado.");
   if (!order.result_attempt || !order.outputs?.sheet) throw new UserError("O personagem ainda não ficou pronto.");
   if (order.status === "processing") throw new UserError("Espere a nova geração do personagem terminar.");
   const prompt = tidyText(input.prompt);
@@ -333,6 +350,8 @@ export async function requestCustomPose(order: Order, user: SessionUser, input: 
   if (!outfitOk) throw new UserError("O campo de roupa deve descrever só a roupa (ex.: jaqueta jeans e tênis branco).");
 
   const id = await withLock(order.id, async () => {
+    // pode ter sido reembolsado enquanto os textos eram conferidos
+    if ((await repo.getOrder(order.id))?.status === "refunded") throw new UserError("Este pedido foi reembolsado.");
     const reqs = await repo.listPoseRequests(order.id);
     const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
     // pose barrada pela moderação devolve o crédito, mas custa para nós: limita as tentativas
@@ -415,6 +434,8 @@ export type PublicOrder = {
     created_at: string;
   }[];
   credits_balance: number;
+  /** Desistência: se o dono ainda pode pedir reembolso (regra em refundCheck). */
+  refund: { eligible: boolean; reason: string | null };
   /** Outros personagens do cliente que podem aparecer junto numa imagem deste (só para o dono). */
   partners: { id: string; sheet_url: string }[];
   pose_pack: { size: number; price_cents: number };
@@ -442,7 +463,7 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
   let results: PublicOrder["results"] = null;
   // Durante uma nova geração os arquivos anteriores continuam visíveis.
   const shown = order.result_attempt ?? 0;
-  if (order.kind === "character" && order.outputs?.sheet && shown > 0) {
+  if (order.kind === "character" && order.status !== "refunded" && order.outputs?.sheet && shown > 0) {
     results = {
       sheet: await link(keys.sheet(order.id, shown), "personagem.png"),
       poses: await Promise.all(
@@ -474,7 +495,13 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
         created_at: r.created_at,
       })),
     );
-    balance = await repo.creditBalance(order.id);
+    balance = order.status === "refunded" ? 0 : await repo.creditBalance(order.id);
+  }
+
+  let refund: PublicOrder["refund"] = { eligible: false, reason: null };
+  if (opts.details && viewer?.id === order.user_id) {
+    const check = await refundCheck(order);
+    refund = check.ok ? { eligible: true, reason: null } : { eligible: false, reason: check.reason };
   }
 
   let partners: PublicOrder["partners"] = [];
@@ -512,10 +539,11 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
     custom_poses: custom,
     credits_balance: balance,
     partners,
+    refund,
     pose_pack: {
       size: IMAGES_PER_PACKAGE,
       // só exibição: o preço cobrado é recalculado em createCreditsOrder
-      price_cents: viewer?.is_admin ? ADMIN_PACKAGE_PRICE_CENTS : PACKAGE_PRICE_CENTS,
+      price_cents: isOwner(viewer ?? null) ? 0 : viewer?.is_admin ? ADMIN_PACKAGE_PRICE_CENTS : PACKAGE_PRICE_CENTS,
     },
     mock_payment: order.payment_provider === "mock",
     free_grant: !!order.granted_by,
@@ -523,6 +551,67 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
     created_at: order.created_at,
     completed_at: order.completed_at,
   };
+}
+
+// ---------------- reembolso por desistência ----------------
+
+const REFUND_WINDOW_DAYS = 7;
+
+/**
+ * Regra dos Termos de uso: desistência em até 7 dias do pagamento, só se nenhuma imagem DAQUELA compra foi
+ * gerada (a criação automática do personagem não conta).
+ * - Pacote: nenhuma imagem pedida (as que falharam devolveram o crédito e não contam) e nenhum "+3 imagens"
+ *   ativo (esse precisa ser reembolsado antes).
+ * - "+3 imagens": o saldo ainda tem as imagens dessa compra inteiras.
+ */
+export async function refundCheck(order: Order): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (order.granted_by || order.amount_cents <= 0 || !order.payment_id || !order.paid_at) {
+    return { ok: false, reason: "Este pedido não foi pago." };
+  }
+  if (order.status === "refunded") return { ok: false, reason: "Este pedido já foi reembolsado." };
+  if (order.status !== "completed") return { ok: false, reason: "Espere o pedido ficar pronto." };
+  if (Date.now() - new Date(order.paid_at).getTime() > REFUND_WINDOW_DAYS * 86_400_000) {
+    return { ok: false, reason: `O prazo de ${REFUND_WINDOW_DAYS} dias para desistir já passou.` };
+  }
+  if (order.kind === "character") {
+    const used = (await repo.listPoseRequests(order.id)).filter((r) => r.status !== "failed").length;
+    if (used > 0) return { ok: false, reason: "Você já gerou imagens deste pacote." };
+    const extras = (await repo.listCreditOrders(order.id)).filter((c) => c.status === "paid" || c.status === "completed");
+    if (extras.length > 0) return { ok: false, reason: "Peça antes o reembolso das imagens extras deste personagem." };
+    return { ok: true };
+  }
+  if (!order.parent_id) return { ok: false, reason: "Pedido inválido." };
+  if ((await repo.creditBalance(order.parent_id)) < order.credits_qty) {
+    return { ok: false, reason: "Você já gerou imagens desta compra." };
+  }
+  return { ok: true };
+}
+
+/** Desistência pedida pelo cliente no site: devolve pelo Mercado Pago e trava o pedido. */
+export async function requestRefund(order: Order, user: SessionUser) {
+  if (order.user_id !== user.id) throw new ForbiddenError("Só o dono do pedido pode pedir o reembolso.");
+  // mesma trava da geração de imagens: não dá para gerar e reembolsar ao mesmo tempo
+  const lockKey = order.kind === "credits" && order.parent_id ? order.parent_id : order.id;
+  await withLock(lockKey, async () => {
+    const fresh = await repo.getOrder(order.id);
+    if (!fresh) throw new UserError("Pedido não encontrado.");
+    const check = await refundCheck(fresh);
+    if (!check.ok) throw new UserError(check.reason);
+    await payments().refund(fresh.payment_id!, fresh.id);
+    await repo.markRefundedPaid(fresh.id);
+    await alertOps(
+      `Reembolso por desistência: pedido ${fresh.id} (${fresh.kind}, ${fresh.amount_cents} centavos) de ${fresh.email}. Devolvido no Mercado Pago.`,
+    );
+  });
+}
+
+/** O Mercado Pago avisou que o pagamento foi devolvido (pelo painel) ou contestado: trava o pedido. */
+export async function onPaymentRefunded(orderId: string, paymentId: string) {
+  const order = await repo.getOrder(orderId).catch(() => null);
+  if (!order || order.payment_id !== paymentId || order.status === "refunded") return;
+  if (await repo.markRefundedPaid(order.id)) {
+    await alertOps(`Pagamento ${paymentId} do pedido ${order.id} foi devolvido no Mercado Pago: pedido travado (sem novas imagens).`);
+  }
 }
 
 // ---------------- jobs de fundo ----------------

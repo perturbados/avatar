@@ -49,6 +49,7 @@ export type PublicOrder = {
   custom_poses: CustomPose[];
   credits_balance: number;
   partners: { id: string; sheet_url: string }[];
+  refund: { eligible: boolean; reason: string | null };
   pose_pack: { size: number; price_cents: number };
   mock_payment: boolean;
   free_grant: boolean;

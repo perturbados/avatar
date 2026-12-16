@@ -20,7 +20,7 @@ export type PayResult = { paymentId: string; approved: boolean; data: PaymentDat
 
 export type WebhookResult =
   | { kind: "ignored" }
-  | { kind: "payment"; orderId: string; paymentId: string; approved: boolean; amountCents?: number };
+  | { kind: "payment"; orderId: string; paymentId: string; approved: boolean; amountCents?: number; refunded?: boolean };
 
 export interface PaymentProvider {
   name: "mock" | "mercadopago";
@@ -94,7 +94,13 @@ const mock: PaymentProvider = {
   async handleWebhook({ rawBody, headers }) {
     if (!safeEqual(headers.get("x-signature") ?? "", mockWebhookSignature(rawBody))) throw new InvalidSignature();
     const body = JSON.parse(rawBody) as { order_id: string; payment_id: string; status: string };
-    return { kind: "payment", orderId: body.order_id, paymentId: body.payment_id, approved: body.status === "approved" };
+    return {
+      kind: "payment",
+      orderId: body.order_id,
+      paymentId: body.payment_id,
+      approved: body.status === "approved",
+      refunded: body.status === "refunded",
+    };
   },
   async refund(paymentId) {
     console.info(`[pagamento:mock] estorno simulado de ${paymentId}`);
@@ -288,6 +294,8 @@ const mercadopago: PaymentProvider = {
       orderId: p.external_reference,
       paymentId: `mp_${p.id}`,
       approved: p.status === "approved",
+      // devolvido no painel do Mercado Pago ou contestado no cartão (devolução parcial continua "approved")
+      refunded: p.status === "refunded" || p.status === "charged_back",
       amountCents: Math.round((p.transaction_amount ?? 0) * 100),
     };
   },

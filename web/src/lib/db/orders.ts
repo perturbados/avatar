@@ -253,6 +253,16 @@ export async function restoreCompleted(id: string) {
 }
 
 /** Pedido com falha definitiva que teve o pagamento estornado. */
+/** Pedido pago que foi devolvido (desistência ou estorno feito no Mercado Pago). Devolve se mudou algo. */
+export async function markRefundedPaid(id: string) {
+  const d = await db();
+  const n = await d.run(
+    `update orders set status = 'refunded', updated_at = ? where id = ? and status in ('paid','processing','completed')`,
+    [now(), id],
+  );
+  return n === 1;
+}
+
 export async function markRefunded(id: string) {
   const d = await db();
   await d.run(`update orders set status = 'refunded', updated_at = ? where id = ? and status = 'failed'`, [now(), id]);

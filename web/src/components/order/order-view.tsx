@@ -11,6 +11,7 @@ import { useSession } from "@/hooks/use-session";
 import { PACKAGE_INFO, formatBRL } from "@/lib/catalog";
 import { PaymentPanel } from "./payment-panel";
 import { ProgressPanel } from "./progress-panel";
+import { RefundPanel } from "./refund-panel";
 import { ResultsPanel } from "./results-panel";
 import type { PublicOrder } from "./types";
 
@@ -150,7 +151,18 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
         </Alert>
       )}
 
-      {(order.status === "failed" || order.status === "refunded") && (
+      {order.status === "refunded" && !order.failure_reason && (
+        <Alert>
+          <CheckCircle2 />
+          <AlertTitle>Compra reembolsada</AlertTitle>
+          <AlertDescription>
+            O valor foi devolvido pelo mesmo meio de pagamento (no cartão, o estorno aparece na fatura conforme o prazo da
+            operadora).
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {(order.status === "failed" || (order.status === "refunded" && !!order.failure_reason)) && (
         <Alert variant="destructive">
           <AlertTriangle />
           <AlertTitle>Não conseguimos gerar seu personagem</AlertTitle>
@@ -168,6 +180,8 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
       )}
 
       {order.results && <ResultsPanel order={order} onChange={load} />}
+
+      <RefundPanel order={order} onChange={load} />
 
       {order.is_regenerating && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">

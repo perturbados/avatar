@@ -20,7 +20,13 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -44,7 +50,11 @@ async function share(url: string, filename: string) {
     const blob = await (await fetch(url)).blob();
     const file = new File([blob], filename, { type: blob.type || "image/png" });
     if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: "Meu personagem de PS2", text: "Virei personagem de PS2! 🎮" });
+      await navigator.share({
+        files: [file],
+        title: "Meu personagem de PS2",
+        text: "Virei personagem de PS2! 🎮",
+      });
       return;
     }
   } catch (err) {
@@ -76,13 +86,26 @@ const BG_IDEAS = [
 const textareaCls =
   "w-full min-w-0 resize-none rounded-lg border border-input bg-transparent px-3 py-2 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30";
 
-export function ResultsPanel({ order, onChange }: { order: PublicOrder; onChange: () => Promise<unknown> }) {
+export function ResultsPanel({
+  order,
+  onChange,
+}: {
+  order: PublicOrder;
+  onChange: () => Promise<unknown>;
+}) {
   const [regenerating, setRegenerating] = useState(false);
 
   async function regenerate() {
-    if (!confirm("Gerar o personagem de novo? Você tem 1 nova geração grátis e o personagem atual será substituído (as imagens já feitas continuam).")) return;
+    if (
+      !confirm(
+        "Gerar o personagem de novo? Você tem 1 nova geração grátis e o personagem atual será substituído (as imagens já feitas continuam).",
+      )
+    )
+      return;
     setRegenerating(true);
-    const res = await fetch(`/api/orders/${order.id}/regenerate`, { method: "POST" });
+    const res = await fetch(`/api/orders/${order.id}/regenerate`, {
+      method: "POST",
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) toast.error(data.error ?? "Não foi possível gerar de novo.");
     else toast.success("Nova geração iniciada!");
@@ -98,17 +121,33 @@ export function ResultsPanel({ order, onChange }: { order: PublicOrder; onChange
       <Card>
         <CardHeader>
           <CardTitle>Seu personagem</CardTitle>
-          <CardDescription>É ele que aparece em todas as suas imagens.</CardDescription>
+          <CardDescription>
+            É ele que aparece em todas as suas imagens.
+          </CardDescription>
         </CardHeader>
-        <CardContent className={poses.length ? "grid gap-6 lg:grid-cols-[1fr_1.4fr]" : "max-w-xs"}>
+        <CardContent
+          className={
+            poses.length ? "grid gap-6 lg:grid-cols-[1fr_1.4fr]" : "max-w-xs"
+          }
+        >
           <figure className="space-y-3">
-            <ImageCard image={sheet} alt="Ficha do personagem" label="Personagem" filename="personagem.png" />
+            <ImageCard
+              image={sheet}
+              alt="Ficha do personagem"
+              label="Personagem"
+              filename="personagem.png"
+            />
           </figure>
           {poses.length > 0 && (
             <ul className="grid grid-cols-2 gap-3 self-start">
               {poses.map((p) => (
                 <li key={p.pose}>
-                  <ImageCard image={p} alt={POSE_LABEL[p.pose]} label={POSE_LABEL[p.pose]} filename={`pose-${p.pose}.png`} />
+                  <ImageCard
+                    image={p}
+                    alt={POSE_LABEL[p.pose]}
+                    label={POSE_LABEL[p.pose]}
+                    filename={`pose-${p.pose}.png`}
+                  />
                 </li>
               ))}
             </ul>
@@ -117,9 +156,20 @@ export function ResultsPanel({ order, onChange }: { order: PublicOrder; onChange
         {order.can_regenerate && order.is_owner && (
           <CardContent>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-sm text-muted-foreground">
-              <span>Não ficou parecido? Você tem 1 nova geração grátis do personagem.</span>
-              <Button variant="outline" onClick={regenerate} disabled={regenerating}>
-                {regenerating ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <RotateCcw data-icon="inline-start" />}
+              <span>
+                Não ficou parecido? Você tem 1 nova geração grátis do
+                personagem.
+              </span>
+              <Button
+                variant="outline"
+                onClick={regenerate}
+                disabled={regenerating}
+              >
+                {regenerating ? (
+                  <Loader2 className="animate-spin" data-icon="inline-start" />
+                ) : (
+                  <RotateCcw data-icon="inline-start" />
+                )}
                 Gerar de novo
               </Button>
             </div>
@@ -132,7 +182,13 @@ export function ResultsPanel({ order, onChange }: { order: PublicOrder; onChange
   );
 }
 
-function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => Promise<unknown> }) {
+function CustomPoses({
+  order,
+  onChange,
+}: {
+  order: PublicOrder;
+  onChange: () => Promise<unknown>;
+}) {
   const router = useRouter();
   const [prompt, setPrompt] = useState("");
   const [background, setBackground] = useState("");
@@ -150,7 +206,8 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
   async function create(e: React.FormEvent) {
     e.preventDefault();
     if (prompt.trim().length < 3) return toast.error("Descreva a pose.");
-    if (look === "custom" && outfitText.trim().length < 3) return toast.error("Descreva a roupa ou escolha uma das opções.");
+    if (look === "custom" && outfitText.trim().length < 3)
+      return toast.error("Descreva a roupa ou escolha uma das opções.");
     setSending(true);
     const res = await fetch(`/api/orders/${order.id}/poses`, {
       method: "POST",
@@ -176,10 +233,18 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
 
   async function buy() {
     setBuying(true);
-    const res = await fetch(`/api/orders/${order.id}/credits`, { method: "POST" });
+    const res = await fetch(`/api/orders/${order.id}/credits`, {
+      method: "POST",
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       toast.error(data.error ?? "Não foi possível criar a cobrança.");
+      setBuying(false);
+      return;
+    }
+    if (data.free) {
+      toast.success(`+${order.pose_pack.size} imagens liberadas.`);
+      await onChange();
       setBuying(false);
       return;
     }
@@ -193,7 +258,8 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
           <Sparkles className="size-5 text-accent" /> Suas imagens
         </CardTitle>
         <CardDescription>
-          Monte cada imagem: a pose, o fundo e a roupa. Cada uma vem também com o personagem recortado (PNG transparente).
+          Monte cada imagem: a pose, o fundo e a roupa. Cada uma vem também com
+          o personagem recortado (PNG transparente).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -202,8 +268,17 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
             {order.partners.length > 0 && (
               <div className="space-y-2">
                 <Label id="who-label">Quem aparece</Label>
-                <div role="radiogroup" aria-labelledby="who-label" className="flex flex-wrap items-stretch gap-2">
-                  <WhoOption checked={partner === null} disabled={off} onClick={() => setPartner(null)} label="Só este personagem">
+                <div
+                  role="radiogroup"
+                  aria-labelledby="who-label"
+                  className="flex flex-wrap items-stretch gap-2"
+                >
+                  <WhoOption
+                    checked={partner === null}
+                    disabled={off}
+                    onClick={() => setPartner(null)}
+                    label="Só este personagem"
+                  >
                     {order.results && <Thumb src={order.results.sheet.url} />}
                   </WhoOption>
                   {order.partners.map((p, i) => (
@@ -215,14 +290,17 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
                       label={`Junto com o personagem ${i + 1}`}
                     >
                       {order.results && <Thumb src={order.results.sheet.url} />}
-                      <span className="self-center text-muted-foreground">+</span>
+                      <span className="self-center text-muted-foreground">
+                        +
+                      </span>
                       <Thumb src={p.sheet_url} />
                     </WhoOption>
                   ))}
                 </div>
                 {partner && (
                   <p className="text-xs text-muted-foreground">
-                    Os dois saem juntos na mesma imagem. Descreva a pose dos dois (ex.: &quot;os dois de costas um para o outro&quot;).
+                    Os dois saem juntos na mesma imagem. Descreva a pose dos
+                    dois (ex.: &quot;os dois de costas um para o outro&quot;).
                   </p>
                 )}
               </div>
@@ -232,7 +310,9 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
               <textarea
                 id="pose-text"
                 value={prompt}
-                onChange={(e) => setPrompt(e.target.value.slice(0, CUSTOM_POSE_MAX_CHARS))}
+                onChange={(e) =>
+                  setPrompt(e.target.value.slice(0, CUSTOM_POSE_MAX_CHARS))
+                }
                 placeholder={`Ex.: ${POSE_IDEAS[n % POSE_IDEAS.length]}`}
                 rows={2}
                 disabled={off}
@@ -241,12 +321,17 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
             </div>
             <div className="space-y-2">
               <Label htmlFor="bg-text">
-                Fundo <span className="font-normal text-muted-foreground">(opcional)</span>
+                Fundo{" "}
+                <span className="font-normal text-muted-foreground">
+                  (opcional)
+                </span>
               </Label>
               <textarea
                 id="bg-text"
                 value={background}
-                onChange={(e) => setBackground(e.target.value.slice(0, BACKGROUND_MAX_CHARS))}
+                onChange={(e) =>
+                  setBackground(e.target.value.slice(0, BACKGROUND_MAX_CHARS))
+                }
                 placeholder={`Ex.: ${BG_IDEAS[n % BG_IDEAS.length]}`}
                 rows={2}
                 disabled={off}
@@ -255,7 +340,11 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
             </div>
             <div className="space-y-2">
               <Label id="look-label">Roupa</Label>
-              <div role="radiogroup" aria-labelledby="look-label" className="flex flex-wrap gap-2">
+              <div
+                role="radiogroup"
+                aria-labelledby="look-label"
+                className="flex flex-wrap gap-2"
+              >
                 {LOOKS.map((l) => (
                   <Button
                     key={l}
@@ -276,7 +365,11 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
               {look === "custom" && (
                 <Input
                   value={outfitText}
-                  onChange={(e) => setOutfitText(e.target.value.slice(0, OUTFIT_TEXT_MAX_CHARS))}
+                  onChange={(e) =>
+                    setOutfitText(
+                      e.target.value.slice(0, OUTFIT_TEXT_MAX_CHARS),
+                    )
+                  }
                   placeholder="Ex.: jaqueta jeans, camiseta branca e tênis vermelho"
                   disabled={off}
                   aria-label="Descreva a roupa"
@@ -286,7 +379,11 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
             </div>
             <div className="space-y-2">
               <Label id="aspect-label">Formato</Label>
-              <div role="radiogroup" aria-labelledby="aspect-label" className="flex flex-wrap gap-2">
+              <div
+                role="radiogroup"
+                aria-labelledby="aspect-label"
+                className="flex flex-wrap gap-2"
+              >
                 {ASPECTS.map((a) => {
                   const Icon = ASPECT_ICON[a];
                   return (
@@ -308,21 +405,61 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-              <Badge variant={order.credits_balance > 0 ? "default" : "secondary"}>
-                {order.credits_balance} {order.credits_balance === 1 ? "imagem disponível" : "imagens disponíveis"}
+              <Badge
+                variant={order.credits_balance > 0 ? "default" : "secondary"}
+              >
+                {order.credits_balance}{" "}
+                {order.credits_balance === 1
+                  ? "imagem disponível"
+                  : "imagens disponíveis"}
               </Badge>
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" onClick={buy} disabled={buying}>
-                  {buying ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <ShoppingCart data-icon="inline-start" />}
-                  +{order.pose_pack.size} imagens por {formatBRL(order.pose_pack.price_cents)}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={buy}
+                  disabled={buying}
+                >
+                  {buying ? (
+                    <Loader2
+                      className="animate-spin"
+                      data-icon="inline-start"
+                    />
+                  ) : (
+                    <ShoppingCart data-icon="inline-start" />
+                  )}
+                  {order.pose_pack.price_cents === 0
+                    ? `+${order.pose_pack.size} imagens grátis (dono)`
+                    : `+${order.pose_pack.size} imagens por ${formatBRL(order.pose_pack.price_cents)}`}
                 </Button>
                 <Button type="submit" disabled={off}>
-                  {sending ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Sparkles data-icon="inline-start" />}
+                  {sending ? (
+                    <Loader2
+                      className="animate-spin"
+                      data-icon="inline-start"
+                    />
+                  ) : (
+                    <Sparkles data-icon="inline-start" />
+                  )}
                   Gerar imagem
                 </Button>
               </div>
             </div>
-            {busy && <p className="text-sm text-muted-foreground">Espere a nova geração do personagem terminar para criar imagens.</p>}
+            {order.pose_pack.price_cents > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Comprando mais {order.pose_pack.size} imagens, o reembolso por
+                desistência só é possível antes de gerar alguma delas (veja os{" "}
+                <a href="/termos" target="_blank" className="underline">
+                  Termos de uso
+                </a>
+                ).
+              </p>
+            )}
+            {busy && (
+              <p className="text-sm text-muted-foreground">
+                Espere a nova geração do personagem terminar para criar imagens.
+              </p>
+            )}
           </form>
         )}
 
@@ -335,7 +472,9 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">Nenhuma imagem ainda. Monte a primeira acima.</p>
+          <p className="text-sm text-muted-foreground">
+            Nenhuma imagem ainda. Monte a primeira acima.
+          </p>
         )}
       </CardContent>
     </Card>
@@ -387,7 +526,13 @@ const ASPECT_ICON: Record<Aspect, typeof Square> = {
 
 function CustomPoseCard({ pose }: { pose: CustomPose }) {
   const ratio = ASPECT_INFO[pose.aspect ?? "portrait"].ratio;
-  const label = [pose.partner_order_id ? "a dois" : null, pose.prompt, pose.background].filter(Boolean).join(" · ");
+  const label = [
+    pose.partner_order_id ? "a dois" : null,
+    pose.prompt,
+    pose.background,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   if (pose.status === "completed" && pose.image) {
     return (
       <ImageCard
@@ -401,7 +546,10 @@ function CustomPoseCard({ pose }: { pose: CustomPose }) {
     );
   }
   return (
-    <div style={{ aspectRatio: ratio }} className="flex flex-col items-center justify-center gap-3 rounded-lg border bg-muted/30 p-4 text-center">
+    <div
+      style={{ aspectRatio: ratio }}
+      className="flex flex-col items-center justify-center gap-3 rounded-lg border bg-muted/30 p-4 text-center"
+    >
       {pose.status === "processing" ? (
         <Loader2 className="size-6 animate-spin text-primary" />
       ) : (
@@ -439,17 +587,35 @@ function ImageCard({
     <div className="overflow-hidden rounded-lg border bg-muted/30">
       <a href={image.url} target="_blank" rel="noreferrer">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={image.url} alt={alt} loading="lazy" style={{ aspectRatio: ratio }} className="w-full object-cover" />
+        <img
+          src={image.url}
+          alt={alt}
+          loading="lazy"
+          style={{ aspectRatio: ratio }}
+          className="w-full object-cover"
+        />
       </a>
       <div className="flex items-center justify-between gap-1 p-2">
         <span className="truncate text-xs" title={label}>
           {label}
         </span>
         <span className="flex shrink-0">
-          <Button variant="ghost" size="icon-xs" aria-label="Compartilhar" onClick={() => share(image.url, filename)}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Compartilhar"
+            onClick={() => share(image.url, filename)}
+          >
             <Share2 />
           </Button>
-          <Button variant="ghost" size="icon-xs" aria-label="Baixar imagem" title="Baixar imagem" nativeButton={false} render={<a href={image.download_url} download />}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Baixar imagem"
+            title="Baixar imagem"
+            nativeButton={false}
+            render={<a href={image.download_url} download />}
+          >
             <Download />
           </Button>
         </span>

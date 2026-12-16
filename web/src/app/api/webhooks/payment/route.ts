@@ -1,7 +1,7 @@
 import { getOrder } from "@/lib/db/orders";
 import { alertOps } from "@/lib/notify";
 import { InvalidSignature, payments } from "@/lib/payments";
-import { onPaymentApproved } from "@/lib/orders-service";
+import { onPaymentApproved, onPaymentRefunded } from "@/lib/orders-service";
 
 /**
  * Webhook do gateway. Assinatura validada, status confirmado na API do gateway
@@ -16,6 +16,10 @@ export async function POST(req: Request) {
     if (err instanceof InvalidSignature) return new Response("assinatura inválida", { status: 401 });
     console.error("[webhook/pagamento] erro", err);
     return new Response("erro", { status: 500 }); // o gateway tenta de novo
+  }
+  if (result.kind === "payment" && result.refunded) {
+    await onPaymentRefunded(result.orderId, result.paymentId);
+    return new Response("ok");
   }
   if (result.kind !== "payment" || !result.approved) return new Response("ok");
 
