@@ -1,9 +1,9 @@
 import path from "node:path";
 import type { NextRequest } from "next/server";
-import { servedByApp, storage, verifyLocal } from "@/lib/storage";
+import { storage, verifyLocal } from "@/lib/storage";
 
 /**
- * Entrega os arquivos dos drivers local e squarecloud (o R2 usa URLs pré-assinadas próprias).
+ * Entrega os arquivos do storage (disco local ou Square Cloud Blob) para o navegador.
  * A URL é assinada por HMAC e expira; o conteúdo de uma chave nunca muda, então o cache pode ser longo.
  */
 
@@ -15,7 +15,6 @@ const TYPES: Record<string, string> = {
 };
 
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/storage/[...key]">) {
-  if (!servedByApp()) return new Response("not found", { status: 404 });
   const key = (await ctx.params).key.map(decodeURIComponent).join("/");
   const q = req.nextUrl.searchParams;
   const exp = Number(q.get("exp"));

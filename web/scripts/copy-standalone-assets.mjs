@@ -2,6 +2,6 @@
 // (node .next/standalone/server.js) servir front-end e API na mesma porta.
 import fs from "node:fs";
 const out = ".next/standalone";
-fs.cpSync("public", `${out}/public`, { recursive: true });
+if (fs.existsSync("public")) fs.cpSync("public", `${out}/public`, { recursive: true });
 fs.cpSync(".next/static", `${out}/.next/static`, { recursive: true });
-console.log("standalone: public/ e .next/static copiados");
+console.log("standalone: assets copiados");

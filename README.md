@@ -1,12 +1,12 @@
 # Retro Avatar
 
-Foto → personagem low poly (ficha + poses prontas em PNG). Depois o cliente gera poses novas descrevendo a cena (créditos).
-O plano completo e o status estão em [`plano_de_projeto_saas_de_personagens_3d_retr.md`](plano_de_projeto_saas_de_personagens_3d_retr.md).
+Foto → personagem 3D de PS2 (ficha + poses prontas em PNG), gerado com a API de imagens da OpenAI.
+Depois o cliente gera poses novas descrevendo a cena (créditos).
 
 ```text
 avatar/
-├── web/        # Front-end + API no MESMO processo e porta (Next.js 16, shadcn/ui)
-├── pipeline/   # OBSOLETO (Modal/SDXL/Blender) + experiments/gptimg (testes de prompt com a OpenAI)
+├── web/          # front-end + API no mesmo processo (Next.js 16, shadcn/ui)
+├── experiments/  # teste_prompt.py: testa os prompts de geração fora do site
 └── docs/deploy-squarecloud.md  # deploy passo a passo
 ```
 
@@ -23,12 +23,14 @@ npm run dev            # http://localhost:3000 (páginas em /, API em /api/*)
 Sem chaves configuradas, tudo é simulado: SQLite em `web/data/`, storage em disco, pagamento
 (com botão "simular Pix") e um gerador falso que produz imagens de exemplo (sem gastar com a OpenAI).
 
-## Produção: um comando, um container
+## Produção (Square Cloud)
+
+O deploy é um zip gerado por `web/scripts/package-squarecloud.sh`; o passo a passo está em
+[`docs/deploy-squarecloud.md`](docs/deploy-squarecloud.md). Para rodar o build de produção localmente:
 
 ```bash
 cd web
-npm run build && npm start          # ou:
-docker build -t retro-avatar web/ && docker run -p 3000:3000 --env-file web/.env -v retro-data:/data retro-avatar
+npm run build && npm start
 ```
 
 Antes, preencha o `web/.env` (todas as variáveis estão comentadas no `.env.example`):
@@ -38,8 +40,8 @@ Antes, preencha o `web/.env` (todas as variáveis estão comentadas no `.env.exa
 | Domínio | `APP_URL` | subdomínio de `perturbados.com.br` (necessário para receber o cookie do SSO) |
 | Segredo | `APP_SECRET` | `openssl rand -hex 32` |
 | Mercado Pago (Bricks) | `PAYMENT_PROVIDER=mercadopago`, `MP_PUBLIC_KEY`, `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET` | painel do MP; webhook em `${APP_URL}/api/webhooks/payment` (evento Pagamentos) |
-| Banco | `DATABASE_URL` | Supabase → connection string do pooler (porta 6543). O schema é criado sozinho |
-| Storage | `STORAGE_DRIVER=squarecloud`, `SQUARECLOUD_BLOB_API_KEY` (ou `STORAGE_DRIVER=r2`, `R2_*`) | Square Cloud → Segurança (escopos blob:read e blob:write) |
+| Banco | `DATABASE_URL`, `DATABASE_CERT_PATH` | Postgres do Square Cloud (URL + certificado .pem). O schema é criado e migrado sozinho |
+| Storage | `STORAGE_DRIVER=squarecloud`, `SQUARECLOUD_BLOB_API_KEY` | Square Cloud → Segurança (escopos blob:read e blob:write) |
 | Geração das imagens | `PIPELINE_DRIVER=openai`, `OPENAI_API_KEY` | platform.openai.com → API keys |
 | E-mail | `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM` | Resend |
 | Alertas (opcional) | `DISCORD_WEBHOOK_URL` ou `TELEGRAM_*` | |

@@ -5,13 +5,12 @@ import path from "node:path";
 import { env } from "@/lib/env";
 
 /**
- * Storage de arquivos com três drivers:
+ * Storage de arquivos com dois drivers:
  * - local: disco em DATA_DIR/storage (desenvolvimento; um novo deploy apaga);
- * - squarecloud: Square Cloud Blob, pelo gateway S3 (bucket `private`, sem URL pública);
- * - r2: Cloudflare R2 (API S3), com URLs pré-assinadas do próprio R2.
+ * - squarecloud: Square Cloud Blob, pelo gateway S3 (bucket `private`, sem URL pública).
  *
- * Com local e squarecloud o navegador recebe URLs da própria aplicação (/api/storage/<chave>),
- * assinadas por HMAC; a rota lê o arquivo do storage e devolve com cache longo.
+ * O navegador recebe URLs da própria aplicação (/api/storage/<chave>), assinadas por HMAC;
+ * a rota lê o arquivo do storage e devolve com cache longo.
  *
  * As URLs são estáveis dentro de cada janela de URL_WINDOW_S: a página do pedido consulta o servidor
  * a cada 2 s, e uma URL nova a cada consulta faria o navegador baixar as mesmas imagens de novo
@@ -34,7 +33,7 @@ function stableExpiry(expiresSec: number) {
   return Math.ceil((now + expiresSec) / URL_WINDOW_S) * URL_WINDOW_S;
 }
 
-// ---------- URLs assinadas pela aplicação (local e squarecloud) ----------
+// ---------- URLs assinadas pela aplicação ----------
 
 export function signLocal(method: "GET" | "PUT", key: string, exp: number, extra = "") {
   return crypto.createHmac("sha256", env().APP_SECRET).update(`${method}\n${key}\n${exp}\n${extra}`).digest("hex");
@@ -54,11 +53,6 @@ function appSignedUrl(key: string, expiresSec: number, downloadName?: string) {
   const q = new URLSearchParams({ exp: String(exp), sig: signLocal("GET", key, exp, dl) });
   if (dl) q.set("dl", dl);
   return `${env().APP_URL}/api/storage/${key}?${q}`;
-}
-
-/** Drivers cujos arquivos são servidos pela rota /api/storage. */
-export function servedByApp() {
-  return env().STORAGE_DRIVER !== "r2";
 }
 
 // ---------- local ----------
@@ -98,7 +92,7 @@ const localStorage: Storage = {
   },
 };
 
-// ---------- S3 (R2 e Square Cloud Blob) ----------
+// ---------- Square Cloud Blob (gateway S3) ----------
 
 type S3Config = {
   endpoint: string;
@@ -107,13 +101,10 @@ type S3Config = {
   /** Pasta dentro do bucket (o mesmo bucket pode ter arquivos de outros sistemas). */
   keyPrefix: string;
   credentials: { accessKeyId: string; secretAccessKey: string };
-  /** true: o navegador recebe URL pré-assinada do próprio S3; false: URL da aplicação. */
-  presign: boolean;
 };
 
 async function createS3(cfg: S3Config): Promise<Storage> {
   const s3 = await import("@aws-sdk/client-s3");
-  const { getSignedUrl } = await import("@aws-sdk/s3-request-presigner");
   const client = new s3.S3Client({
     region: cfg.region,
     endpoint: cfg.endpoint,
@@ -149,32 +140,9 @@ async function createS3(cfg: S3Config): Promise<Storage> {
       } while (token);
     },
     async presignGet(key, expiresSec, opts) {
-      if (!cfg.presign) return appSignedUrl(key, expiresSec, opts?.downloadName);
-      const exp = stableExpiry(expiresSec);
-      const signingDate = new Date((exp - expiresSec - URL_WINDOW_S) * 1000);
-      return getSignedUrl(
-        client,
-        new s3.GetObjectCommand({
-          Bucket,
-          Key: full(key),
-          ResponseContentDisposition: opts?.downloadName ? `attachment; filename="${opts.downloadName}"` : undefined,
-        }),
-        { expiresIn: expiresSec + URL_WINDOW_S, signingDate },
-      );
+      return appSignedUrl(key, expiresSec, opts?.downloadName);
     },
   };
-}
-
-function createR2() {
-  const e = env();
-  return createS3({
-    endpoint: `https://${e.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-    region: "auto",
-    bucket: e.R2_BUCKET!,
-    keyPrefix: "",
-    credentials: { accessKeyId: e.R2_ACCESS_KEY_ID!, secretAccessKey: e.R2_SECRET_ACCESS_KEY! },
-    presign: true,
-  });
 }
 
 /**
@@ -221,7 +189,6 @@ async function createSquareCloud() {
     bucket: "private",
     keyPrefix: e.SQUARECLOUD_BLOB_PREFIX,
     credentials: { accessKeyId, secretAccessKey },
-    presign: false,
   });
 }
 
@@ -234,7 +201,7 @@ export function storage(): Promise<Storage> {
   if (!g.__retroStorage && fail && Date.now() - fail.at < RETRY_AFTER_MS) return Promise.reject(fail.err);
   const driver = env().STORAGE_DRIVER;
   g.__retroStorage ??= (
-    driver === "r2" ? createR2() : driver === "squarecloud" ? createSquareCloud() : Promise.resolve(localStorage)
+    driver === "squarecloud" ? createSquareCloud() : Promise.resolve(localStorage)
   ).then(
     (st) => {
       g.__retroStorageFail = undefined;

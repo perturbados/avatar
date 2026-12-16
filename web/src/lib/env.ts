@@ -18,8 +18,8 @@ const schema = z.object({
   /** Certificado .pem do cliente (Postgres do Square Cloud exige TLS com certificado). Caminho relativo à pasta do server.js. */
   DATABASE_CERT_PATH: z.string().optional(),
 
-  /** local = disco (só desenvolvimento) | squarecloud = Square Cloud Blob | r2 = Cloudflare R2 */
-  STORAGE_DRIVER: z.enum(["local", "squarecloud", "r2"]).default("local"),
+  /** local = disco (só desenvolvimento) | squarecloud = Square Cloud Blob */
+  STORAGE_DRIVER: z.enum(["local", "squarecloud"]).default("local"),
   /** Chave da API do Square Cloud com os escopos blob:read e blob:write (sem restrição de apps). */
   SQUARECLOUD_BLOB_API_KEY: z.string().optional(),
   /** Opcional: par S3 já derivado da chave (pula a consulta a /v1/s3/credentials). */
@@ -28,10 +28,6 @@ const schema = z.object({
   SQUARECLOUD_S3_ENDPOINT: z.string().url().default("https://s3-blob.squarecloud.app"),
   /** Pasta dentro do bucket privado (a conta pode guardar arquivos de outros sistemas). */
   SQUARECLOUD_BLOB_PREFIX: z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/).default("retro-avatar"),
-  R2_ACCOUNT_ID: z.string().optional(),
-  R2_ACCESS_KEY_ID: z.string().optional(),
-  R2_SECRET_ACCESS_KEY: z.string().optional(),
-  R2_BUCKET: z.string().optional(),
 
   /** SSO do ecossistema (admin-perturbados). O app precisa rodar sob *.perturbados.com.br para receber o cookie. */
   AUTH_MODE: z.enum(["sso", "dev"]).default("sso"),
@@ -91,11 +87,6 @@ function load() {
   );
   const env = schema.parse(raw);
   const problems: string[] = [];
-  if (env.STORAGE_DRIVER === "r2") {
-    for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"] as const) {
-      if (!env[k]) problems.push(k);
-    }
-  }
   if (
     env.STORAGE_DRIVER === "squarecloud" &&
     !env.SQUARECLOUD_BLOB_API_KEY &&

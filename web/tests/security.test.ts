@@ -37,12 +37,12 @@ describe("URLs assinadas do storage local", async () => {
   const { signLocal, verifyLocal, safeLocalPath } = await import("@/lib/storage");
   const exp = Math.floor(Date.now() / 1000) + 60;
   it("só vale para o mesmo método, chave e prazo", () => {
-    const sig = signLocal("GET", "outputs/a/model.glb", exp);
-    expect(verifyLocal("GET", "outputs/a/model.glb", exp, sig)).toBe(true);
-    expect(verifyLocal("PUT", "outputs/a/model.glb", exp, sig)).toBe(false);
-    expect(verifyLocal("GET", "outputs/b/model.glb", exp, sig)).toBe(false);
-    expect(verifyLocal("GET", "outputs/a/model.glb", exp + 1, sig)).toBe(false);
-    expect(verifyLocal("GET", "outputs/a/model.glb", exp, sig + "x")).toBe(false);
+    const sig = signLocal("GET", "outputs/a/sheet.png", exp);
+    expect(verifyLocal("GET", "outputs/a/sheet.png", exp, sig)).toBe(true);
+    expect(verifyLocal("PUT", "outputs/a/sheet.png", exp, sig)).toBe(false);
+    expect(verifyLocal("GET", "outputs/b/sheet.png", exp, sig)).toBe(false);
+    expect(verifyLocal("GET", "outputs/a/sheet.png", exp + 1, sig)).toBe(false);
+    expect(verifyLocal("GET", "outputs/a/sheet.png", exp, sig + "x")).toBe(false);
   });
   it("expira", () => {
     const past = Math.floor(Date.now() / 1000) - 1;

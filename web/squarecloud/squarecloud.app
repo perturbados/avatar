@@ -1,5 +1,5 @@
 DISPLAY_NAME=Retro Avatar
-DESCRIPTION=Foto para personagem low poly (Next.js standalone)
+DESCRIPTION=Foto para personagem de PS2 (Next.js standalone)
 MAIN=start.js
 VERSION=recommended
 MEMORY=1024

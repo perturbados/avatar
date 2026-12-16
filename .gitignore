@@ -18,3 +18,8 @@ certs/
 
 # chave da API do Square Cloud (nunca commitar)
 /squarecloud
+
+# fotos de teste e resultados dos experimentos de prompt
+experiments/entrada/
+experiments/saida/
+__pycache__/

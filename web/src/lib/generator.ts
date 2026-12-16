@@ -11,7 +11,7 @@ import type { Outfit, Pose } from "@/lib/catalog";
  * pedida depois pelo cliente, parte da ficha, nunca da foto: assim o personagem fica igual em todas e o
  * rosto real da foto não "vaza" para as imagens.
  *
- * Os prompts foram calibrados em pipeline/experiments/gptimg/teste_v4_fatalframe.py (variante F): o estilo é o
+ * Os prompts foram calibrados em experiments/teste_prompt.py: o estilo é o
  * prompt escolhido pelo dono (PS2, terror, grão de filme); a ficha descreve o rosto como modelo de PS2
  * (cabeça e corpo com pouquíssimos polígonos, detalhes só na textura pintada em baixa resolução, proporção de adulto) porque, de corpo inteiro, ele tende a sair realista.
  */
