@@ -24,12 +24,17 @@ export function SiteHeader() {
           )}
           <Button size="sm" nativeButton={false} render={<Link href="/criar" aria-label="Criar personagem" />}>
             <Plus className="sm:hidden" />
+            <span className="sm:hidden">Criar</span>
             <span className="hidden sm:inline">Criar personagem</span>
           </Button>
           {loading ? null : user ? (
             <div className="flex items-center gap-1 sm:gap-2 sm:pl-2">
               <span className="hidden text-sm text-muted-foreground sm:inline">{user.name || user.email}</span>
-              {user.is_admin && <Badge variant="secondary">admin</Badge>}
+              {user.is_admin && (
+                <Badge variant="secondary" className="hidden sm:inline-flex">
+                  admin
+                </Badge>
+              )}
               <Button variant="ghost" size="icon-sm" aria-label="Sair" onClick={() => logout(logoutUrl)}>
                 <LogOut />
               </Button>

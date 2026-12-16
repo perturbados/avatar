@@ -138,24 +138,31 @@ function PixPanel({ order, onChange }: { order: PublicOrder; onChange: () => Pro
     setSimulating(false);
   }
 
+  const copy = () => navigator.clipboard.writeText(p.pix_qr_code!).then(() => toast.success("Código Pix copiado! Cole no app do seu banco."));
+
   return (
     <div className="grid items-center gap-6 sm:grid-cols-[auto_1fr]">
+      {/* no celular o cliente paga no próprio aparelho: copiar o código vem antes do QR */}
+      <div className="space-y-2 sm:hidden">
+        <Button size="lg" className="w-full" onClick={copy}>
+          <Copy data-icon="inline-start" /> Copiar código Pix
+        </Button>
+        <p className="text-center text-xs text-muted-foreground">Depois é só colar no app do seu banco, em Pix copia e cola.</p>
+      </div>
       {img ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={img} alt="QR Code Pix" className="size-56 rounded-lg bg-white p-2" />
+        <img src={img} alt="QR Code Pix" className="mx-auto size-56 rounded-lg bg-white p-2 sm:mx-0" />
       ) : (
-        <Skeleton className="size-56" />
+        <Skeleton className="mx-auto size-56 sm:mx-0" />
       )}
       <div className="space-y-4">
         <p className="flex items-center gap-2 text-sm">
-          <Loader2 className="size-4 animate-spin text-primary" /> Aguardando a confirmação do Pix: esta página atualiza sozinha.
+          <Loader2 className="size-4 shrink-0 animate-spin text-primary" /> Aguardando a confirmação do Pix: esta página
+          atualiza sozinha.
         </p>
         <div className="flex gap-2">
           <Input readOnly value={p.pix_qr_code} className="font-mono text-xs" aria-label="Pix copia e cola" />
-          <Button
-            variant="secondary"
-            onClick={() => navigator.clipboard.writeText(p.pix_qr_code!).then(() => toast.success("Código Pix copiado!"))}
-          >
+          <Button variant="secondary" onClick={copy}>
             <Copy data-icon="inline-start" /> Copiar
           </Button>
         </div>

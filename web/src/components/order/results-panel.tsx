@@ -413,12 +413,14 @@ function CustomPoses({
                   ? "imagem disponível"
                   : "imagens disponíveis"}
               </Badge>
-              <div className="flex flex-wrap gap-2">
+              {/* no celular: botões ocupando a largura, "Gerar imagem" primeiro */}
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
                 <Button
                   type="button"
                   variant="outline"
                   onClick={buy}
                   disabled={buying}
+                  className="order-2 w-full sm:order-1 sm:w-auto"
                 >
                   {buying ? (
                     <Loader2
@@ -432,7 +434,12 @@ function CustomPoses({
                     ? `+${order.pose_pack.size} imagens grátis (dono)`
                     : `+${order.pose_pack.size} imagens por ${formatBRL(order.pose_pack.price_cents)}`}
                 </Button>
-                <Button type="submit" disabled={off}>
+                <Button
+                  type="submit"
+                  disabled={off}
+                  size="lg"
+                  className="order-1 w-full sm:order-2 sm:w-auto"
+                >
                   {sending ? (
                     <Loader2
                       className="animate-spin"
@@ -628,7 +635,9 @@ function ImageCard({
           nativeButton={false}
           render={<a href={cutout.download_url} download />}
         >
-          <UserRound data-icon="inline-start" /> Só o personagem (PNG)
+          <UserRound data-icon="inline-start" />
+          <span className="sm:hidden">Personagem PNG</span>
+          <span className="hidden sm:inline">Só o personagem (PNG)</span>
         </Button>
       )}
     </div>

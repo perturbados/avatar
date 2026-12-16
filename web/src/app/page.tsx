@@ -37,7 +37,7 @@ export default async function Home() {
   return (
     <div className="mx-auto w-full max-w-6xl px-4">
       {/* Hero */}
-      <section className="grid items-center gap-10 py-16 md:grid-cols-[1.1fr_1fr] md:py-24">
+      <section className="grid items-center gap-8 py-8 md:grid-cols-[1.1fr_1fr] md:gap-10 md:py-24">
         <div className="space-y-6">
           <Badge variant="outline" className="border-primary/40 text-primary">
             Foto → personagem de PS2
@@ -84,7 +84,7 @@ export default async function Home() {
       </section>
 
       {/* Como funciona */}
-      <section className="space-y-6 py-12">
+      <section className="space-y-6 py-8 md:py-12">
         <h2 className="font-heading text-lg">Como funciona</h2>
         <ol className="grid gap-4 md:grid-cols-4">
           {STEPS.map((st, i) => (
@@ -101,7 +101,7 @@ export default async function Home() {
       </section>
 
       {/* Preços */}
-      <section id="precos" className="scroll-mt-20 space-y-6 py-12">
+      <section id="precos" className="scroll-mt-20 space-y-6 py-8 md:py-12">
         <h2 className="font-heading text-lg">Preço</h2>
         <Card className="max-w-md ring-2 ring-primary">
           <CardHeader>
@@ -130,7 +130,7 @@ export default async function Home() {
       </section>
 
       {/* FAQ */}
-      <section className="space-y-6 py-12">
+      <section className="space-y-6 py-8 md:py-12">
         <h2 className="font-heading text-lg">Perguntas frequentes</h2>
         <Accordion className="rounded-xl border bg-card px-4">
           {FAQ.map(([q, a]) => (
