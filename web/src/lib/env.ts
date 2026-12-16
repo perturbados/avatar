@@ -47,7 +47,6 @@ const schema = z.object({
   ADMIN_FREE_DAILY_LIMIT: z.coerce.number().int().min(0).default(20),
   /** Preços para admins (centavos); abaixo de R$ 2 vale R$ 2. O papel de admin é confirmado em tempo real no admin-perturbados. */
   ADMIN_PRICE_BASIC_CENTS: z.coerce.number().int().default(200).transform((v) => Math.max(200, v)),
-  ADMIN_PRICE_COMPLETE_CENTS: z.coerce.number().int().default(500).transform((v) => Math.max(200, v)),
   ADMIN_PRICE_POSE_PACK_CENTS: z.coerce.number().int().default(200).transform((v) => Math.max(200, v)),
 
   PAYMENT_PROVIDER: z.enum(["mock", "mercadopago"]).default("mock"),
@@ -59,6 +58,8 @@ const schema = z.object({
   OPENAI_API_KEY: z.string().optional(),
   OPENAI_IMAGE_MODEL: z.string().default("gpt-image-2.6-sunburst"),
   OPENAI_IMAGE_QUALITY: z.enum(["low", "medium", "high"]).default("high"),
+  /** Modelo pequeno de texto: confere se a roupa digitada pelo cliente é mesmo uma roupa. */
+  OPENAI_TEXT_MODEL: z.string().default("gpt-5.4-nano"),
   /** Quantas imagens geramos ao mesmo tempo (limite de taxa da conta OpenAI). */
   OPENAI_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(4),
 
@@ -70,8 +71,8 @@ const schema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_CHAT_ID: z.string().optional(),
 
-  PRICE_BASIC_CENTS: z.coerce.number().int().positive().default(1990),
-  PRICE_COMPLETE_CENTS: z.coerce.number().int().positive().default(3490),
+  /** Pacote único: personagem + 5 imagens. */
+  PRICE_BASIC_CENTS: z.coerce.number().int().positive().default(1490),
   /** Pacote de poses extras para um personagem já criado. */
   PRICE_POSE_PACK_CENTS: z.coerce.number().int().positive().default(990),
   POSE_PACK_SIZE: z.coerce.number().int().positive().default(5),

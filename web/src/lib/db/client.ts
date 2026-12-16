@@ -146,6 +146,9 @@ create table if not exists pose_requests (
   user_id text not null,
   prompt text not null,
   aspect text not null default 'portrait',
+  background text,
+  look text not null default 'current',
+  outfit_text text,
   status text not null check (status in ('processing','completed','failed')),
   sheet_attempt integer not null,
   worker_id text,
@@ -176,10 +179,16 @@ async function columns(client: Db, table: string) {
  * Os pedidos antigos continuam visíveis, mas sem resultados (o formato das imagens mudou).
  */
 async function migrate(client: Db) {
-  // poses do seu jeito ganharam proporção (antes eram sempre em pé)
+  // colunas que as imagens do pacote ganharam depois (formato, fundo e roupa de cada imagem)
   const poseCols = await columns(client, "pose_requests");
-  if (poseCols.size > 0 && !poseCols.has("aspect")) {
-    await client.exec("alter table pose_requests add column aspect text not null default 'portrait'");
+  const added: [string, string][] = [
+    ["aspect", "text not null default 'portrait'"],
+    ["background", "text"],
+    ["look", "text not null default 'current'"],
+    ["outfit_text", "text"],
+  ];
+  for (const [col, ddl] of added) {
+    if (poseCols.size > 0 && !poseCols.has(col)) await client.exec(`alter table pose_requests add column ${col} ${ddl}`);
   }
   const cols = await columns(client, "orders");
   if (cols.size === 0 || cols.has("kind")) return; // banco novo ou já migrado

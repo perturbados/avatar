@@ -32,24 +32,27 @@ export const OUTFIT_LABEL: Record<Outfit, string> = {
   cargo: "Cargo e coturno",
 };
 
-export const PACKAGES = ["basic", "complete"] as const;
-export type PackageId = (typeof PACKAGES)[number];
+/** Pacote à venda: o personagem + créditos para gerar imagens uma a uma. */
+export const PACKAGES = ["basic"] as const;
+/** "complete" só existe em pedidos antigos (antes do pacote único). */
+export type PackageId = (typeof PACKAGES)[number] | "complete";
 
-export const PACKAGE_INFO: Record<
-  PackageId,
-  { label: string; poses: readonly Pose[]; credits: number; bullets: string[] }
-> = {
+export const PACKAGE_INFO: Record<PackageId, { label: string; poses: readonly Pose[]; credits: number; bullets: string[] }> = {
   basic: {
-    label: "Personagem",
-    poses: ["portrait", "hero", "victory", "skate"],
-    credits: 3,
-    bullets: ["Seu personagem de PS2", "4 poses prontas em PNG", "3 poses do seu jeito (você descreve a cena)"],
+    label: "Personagem + 5 imagens",
+    poses: [],
+    credits: 5,
+    bullets: [
+      "Seu personagem de PS2 a partir da foto",
+      "5 imagens: você escolhe a pose, o fundo e a roupa",
+      "Cada imagem vem também com o personagem recortado (PNG transparente)",
+    ],
   },
   complete: {
     label: "Personagem Completo",
     poses: POSES,
     credits: 10,
-    bullets: ["Seu personagem de PS2", "8 poses prontas em PNG", "10 poses do seu jeito (você descreve a cena)"],
+    bullets: [],
   },
 };
 
@@ -69,10 +72,26 @@ export const STAGE_LABEL: Record<Stage, string> = {
 export const ORDER_STATUSES = ["pending", "paid", "processing", "completed", "failed", "refunded"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
-/** Limite do texto de uma pose personalizada. */
+/** Limites dos textos de uma imagem (pose, fundo e roupa digitada). */
 export const CUSTOM_POSE_MAX_CHARS = 300;
+export const BACKGROUND_MAX_CHARS = 300;
+export const OUTFIT_TEXT_MAX_CHARS = 150;
 
-/** Proporção das poses do seu jeito (tamanhos aceitos pela API de imagens). */
+/** Roupa de cada imagem: a da ficha (foto), um visual pronto ou um texto do cliente (validado no servidor). */
+export const LOOKS = ["current", "casual", "social", "moletom", "esporte", "inverno", "festa", "custom"] as const;
+export type Look = (typeof LOOKS)[number];
+export const LOOK_LABEL: Record<Look, string> = {
+  current: "Roupa atual",
+  casual: "Casual",
+  social: "Social",
+  moletom: "Moletom",
+  esporte: "Esporte",
+  inverno: "Inverno",
+  festa: "Festa",
+  custom: "Outra roupa…",
+};
+
+/** Proporção das imagens (tamanhos aceitos pela API de imagens). */
 export const ASPECTS = ["portrait", "square", "landscape"] as const;
 export type Aspect = (typeof ASPECTS)[number];
 export const ASPECT_INFO: Record<Aspect, { label: string; size: string; ratio: string }> = {

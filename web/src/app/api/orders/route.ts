@@ -6,7 +6,7 @@ import { error, json, requireUser } from "@/lib/http";
 import { ForbiddenError, createOrder, sniffImage, toPublic } from "@/lib/orders-service";
 
 const fields = z.object({
-  package: z.enum(PACKAGES),
+  package: z.enum(PACKAGES).default("basic"),
   outfit: z.enum(OUTFITS).default("auto"),
   free: z.enum(["true", "false"]).optional(),
   consent: z.literal("true"),

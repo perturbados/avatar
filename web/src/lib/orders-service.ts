@@ -2,9 +2,12 @@ import "server-only";
 import crypto from "node:crypto";
 import { env } from "@/lib/env";
 import {
+  BACKGROUND_MAX_CHARS,
   CUSTOM_POSE_MAX_CHARS,
+  OUTFIT_TEXT_MAX_CHARS,
   PACKAGE_INFO,
   type Aspect,
+  type Look,
   type OrderKind,
   type OrderStatus,
   type Outfit,
@@ -16,7 +19,7 @@ import * as repo from "@/lib/db/orders";
 import type { Order } from "@/lib/db/orders";
 import { PaymentInputError, payments } from "@/lib/payments";
 import { WORKER_ID, startCharacterJob, startCustomPose, type JobHooks } from "@/lib/pipeline";
-import { isTextFlagged } from "@/lib/generator";
+import { isOutfitText, isTextFlagged } from "@/lib/generator";
 import { keys, storage } from "@/lib/storage";
 import { alertOps, emailOrderCompleted, emailOrderFailed } from "@/lib/notify";
 import { adminPrices, confirmAdminRealtime, isOwner, type SessionUser } from "@/lib/auth";
@@ -41,10 +44,6 @@ export function sniffImage(buf: Buffer): string | null {
   return null;
 }
 
-export function priceFor(pkg: PackageId) {
-  return pkg === "complete" ? env().PRICE_COMPLETE_CENTS : env().PRICE_BASIC_CENTS;
-}
-
 export class ForbiddenError extends Error {}
 /** Erro que o cliente pode ler (vira 409/422 na API). */
 export class UserError extends Error {}
@@ -57,7 +56,7 @@ async function checkPendingLimit(user: SessionUser) {
 }
 
 /** Preço de admin (mínimo R$ 2, papel confirmado em tempo real) ou null para cliente comum. */
-async function adminPrice(user: SessionUser, item: PackageId | "pose_pack") {
+async function adminPrice(user: SessionUser, item: "basic" | "pose_pack") {
   if (!user.is_admin || !(await confirmAdminRealtime(user.id))) return null;
   return adminPrices()[item];
 }
@@ -88,8 +87,8 @@ export async function createOrder(input: {
   } else {
     await checkPendingLimit(user);
   }
-  const testPrice = input.free ? null : await adminPrice(user, input.package);
-  const amount = input.free ? 0 : (testPrice ?? priceFor(input.package));
+  const testPrice = input.free ? null : await adminPrice(user, "basic");
+  const amount = input.free ? 0 : (testPrice ?? env().PRICE_BASIC_CENTS);
 
   const info = PACKAGE_INFO[input.package];
   const id = crypto.randomUUID();
@@ -283,14 +282,34 @@ function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-export async function requestCustomPose(order: Order, user: SessionUser, rawPrompt: string, aspect: Aspect = "portrait") {
-  if (order.kind !== "character" || order.user_id !== user.id) throw new ForbiddenError("Só o dono do personagem pode gerar poses.");
+export type ImageInput = { prompt: string; background?: string; look?: Look; outfitText?: string; aspect?: Aspect };
+
+const tidyText = (t: string | undefined) => (t ?? "").replace(/\s+/g, " ").trim();
+
+/**
+ * Uma imagem do pacote: pose, fundo e roupa escolhidos pelo cliente. Gasta 1 crédito; se a geração falhar,
+ * o crédito volta. Os textos passam pela moderação e a roupa digitada é conferida por um modelo pequeno.
+ */
+export async function requestCustomPose(order: Order, user: SessionUser, input: ImageInput) {
+  if (order.kind !== "character" || order.user_id !== user.id) throw new ForbiddenError("Só o dono do personagem pode gerar imagens.");
   if (!order.result_attempt || !order.outputs?.sheet) throw new UserError("O personagem ainda não ficou pronto.");
   if (order.status === "processing") throw new UserError("Espere a nova geração do personagem terminar.");
-  const prompt = rawPrompt.replace(/\s+/g, " ").trim();
-  if (prompt.length < 3) throw new UserError("Descreva a pose ou a cena.");
-  if (prompt.length > CUSTOM_POSE_MAX_CHARS) throw new UserError(`Use no máximo ${CUSTOM_POSE_MAX_CHARS} caracteres.`);
-  if (await isTextFlagged(prompt)) throw new UserError("Essa descrição não passou no nosso filtro de conteúdo. Tente outra cena.");
+  const prompt = tidyText(input.prompt);
+  const background = tidyText(input.background);
+  const look: Look = input.look ?? "current";
+  const aspect: Aspect = input.aspect ?? "portrait";
+  const outfitText = look === "custom" ? tidyText(input.outfitText) : null;
+  if (prompt.length < 3) throw new UserError("Descreva a pose.");
+  if (prompt.length > CUSTOM_POSE_MAX_CHARS) throw new UserError(`Use no máximo ${CUSTOM_POSE_MAX_CHARS} caracteres na pose.`);
+  if (background.length > BACKGROUND_MAX_CHARS) throw new UserError(`Use no máximo ${BACKGROUND_MAX_CHARS} caracteres no fundo.`);
+  if (outfitText !== null) {
+    if (outfitText.length < 3) throw new UserError("Descreva a roupa ou escolha uma das opções.");
+    if (outfitText.length > OUTFIT_TEXT_MAX_CHARS) throw new UserError(`Use no máximo ${OUTFIT_TEXT_MAX_CHARS} caracteres na roupa.`);
+  }
+  const all = [prompt, background, outfitText].filter(Boolean).join("\n");
+  const [flagged, outfitOk] = await Promise.all([isTextFlagged(all), outfitText ? isOutfitText(outfitText) : true]);
+  if (flagged) throw new UserError("Essa descrição não passou no nosso filtro de conteúdo. Tente outra.");
+  if (!outfitOk) throw new UserError("O campo de roupa deve descrever só a roupa (ex.: jaqueta jeans e tênis branco).");
 
   const id = await withLock(order.id, async () => {
     const reqs = await repo.listPoseRequests(order.id);
@@ -300,8 +319,8 @@ export async function requestCustomPose(order: Order, user: SessionUser, rawProm
       throw new UserError("Muitas descrições barradas pelo filtro de conteúdo hoje. Tente de novo amanhã.");
     }
     const pending = reqs.filter((r) => r.status === "processing").length;
-    if (pending >= MAX_PARALLEL_CUSTOM) throw new UserError(`Espere as poses em andamento terminarem (máximo de ${MAX_PARALLEL_CUSTOM} por vez).`);
-    if ((await repo.creditBalance(order.id)) < 1) throw new UserError("Você não tem mais poses disponíveis. Compre um pacote de poses.");
+    if (pending >= MAX_PARALLEL_CUSTOM) throw new UserError(`Espere as imagens em andamento terminarem (máximo de ${MAX_PARALLEL_CUSTOM} por vez).`);
+    if ((await repo.creditBalance(order.id)) < 1) throw new UserError("Você não tem mais imagens disponíveis. Compre mais imagens.");
     const reqId = crypto.randomUUID();
     await repo.createPoseRequest({
       id: reqId,
@@ -309,6 +328,9 @@ export async function requestCustomPose(order: Order, user: SessionUser, rawProm
       user_id: user.id,
       prompt,
       aspect,
+      background,
+      look,
+      outfit_text: outfitText,
       sheet_attempt: order.result_attempt!,
       worker_id: WORKER_ID,
     });
@@ -316,7 +338,7 @@ export async function requestCustomPose(order: Order, user: SessionUser, rawProm
   });
 
   startCustomPose(
-    { orderId: order.id, requestId: id, sheetAttempt: order.result_attempt, prompt, aspect },
+    { orderId: order.id, requestId: id, sheetAttempt: order.result_attempt, prompt, background, look, outfitText, aspect },
     {
       async completed() {
         await repo.completePoseRequest(id);
@@ -358,9 +380,14 @@ export type PublicOrder = {
     id: string;
     prompt: string;
     aspect: Aspect;
+    background: string | null;
+    look: Look;
+    outfit_text: string | null;
     status: repo.PoseRequest["status"];
     failure_reason: string | null;
     image: ImageLink | null;
+    /** Só o personagem, com fundo transparente (imagens feitas antes da montagem não têm). */
+    cutout: ImageLink | null;
     created_at: string;
   }[];
   credits_balance: number;
@@ -407,9 +434,16 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
         id: r.id,
         prompt: r.prompt,
         aspect: r.aspect ?? "portrait",
+        background: r.background,
+        look: r.look ?? "current",
+        outfit_text: r.outfit_text,
         status: r.status,
         failure_reason: r.failure_reason,
-        image: r.status === "completed" ? await link(keys.custom(order.id, r.id), `pose-${r.id.slice(0, 8)}.png`) : null,
+        image: r.status === "completed" ? await link(keys.custom(order.id, r.id), `imagem-${r.id.slice(0, 8)}.png`) : null,
+        cutout:
+          r.status === "completed" && r.background !== null
+            ? await link(keys.customCutout(order.id, r.id), `personagem-${r.id.slice(0, 8)}.png`)
+            : null,
         created_at: r.created_at,
       })),
     );

@@ -77,7 +77,7 @@ Painel → app → **Settings → Environment Variables**. Variáveis do painel 
 | `UNSAFE_ALLOW_MOCKS_IN_PRODUCTION` | `false` | (texto fixo) |
 | `STORAGE_DRIVER` | `squarecloud` | (texto fixo) |
 | `ADMIN_OWNER` | seu e-mail do SSO | único admin que gera sem pagar (vários separados por vírgula) |
-| `ADMIN_PRICE_BASIC_CENTS`, `ADMIN_PRICE_COMPLETE_CENTS`, `ADMIN_PRICE_POSE_PACK_CENTS` | opcional (padrão `200`, `500`, `200`) | preço dos outros admins, em centavos; abaixo de 200 vale 200 |
+| `ADMIN_PRICE_BASIC_CENTS`, `ADMIN_PRICE_POSE_PACK_CENTS` | opcional (padrão `200`, `200`) | preço dos outros admins, em centavos; abaixo de 200 vale 200 |
 | `SQUARECLOUD_BLOB_API_KEY` | a chave do Blob | https://squarecloud.app/account/security → chave com escopos `blob:read` e `blob:write`, **sem** restringir a aplicações (o Square recusa blob + restrição) |
 
 Já estão no `.env` do zip (não precisa mexer): `DATABASE_CERT_PATH=./certs/postgres.pem`, `APP_URL`, `APP_SECRET`, `MP_PUBLIC_KEY`, `PAYMENT_PROVIDER=mercadopago`, SSO, preços e limites.
@@ -139,7 +139,7 @@ As imagens são geradas pela API de imagens da OpenAI direto do app (não precis
 3. Square Cloud → Environment Variables: `PIPELINE_DRIVER=openai` e `OPENAI_API_KEY=<a chave>` → **Restart**.
 4. Custo por pedido (qualidade `high`): cerca de US$ 0,05 por imagem. Personagem = 5 imagens (~US$ 0,27); Completo = 9 (~US$ 0,50); cada pose do seu jeito ~US$ 0,055.
 
-Opcionais: `OPENAI_IMAGE_QUALITY` (`low`/`medium`/`high`), `OPENAI_CONCURRENCY` (imagens ao mesmo tempo, padrão 4), `OPENAI_IMAGE_MODEL`.
+Opcionais: `OPENAI_IMAGE_QUALITY` (`low`/`medium`/`high`), `OPENAI_CONCURRENCY` (imagens ao mesmo tempo, padrão 4), `OPENAI_IMAGE_MODEL`, `OPENAI_TEXT_MODEL` (modelo pequeno que confere se o texto da roupa é mesmo roupa, padrão `gpt-5.4-nano`).
 
 ## 10. Virar para produção (dinheiro de verdade)
 

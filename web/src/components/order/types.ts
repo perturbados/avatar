@@ -1,4 +1,4 @@
-import type { Aspect, OrderKind, OrderStatus, Outfit, PackageId, Pose, Stage } from "@/lib/catalog";
+import type { Aspect, Look, OrderKind, OrderStatus, Outfit, PackageId, Pose, Stage } from "@/lib/catalog";
 
 export type ImageLink = { url: string; download_url: string };
 
@@ -6,9 +6,13 @@ export type CustomPose = {
   id: string;
   prompt: string;
   aspect: Aspect;
+  background: string | null;
+  look: Look;
+  outfit_text: string | null;
   status: "processing" | "completed" | "failed";
   failure_reason: string | null;
   image: ImageLink | null;
+  cutout: ImageLink | null;
   created_at: string;
 };
 

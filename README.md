@@ -1,7 +1,9 @@
 # Retro Avatar
 
-Foto → personagem 3D de PS2 (ficha + poses prontas em PNG), gerado com a API de imagens da OpenAI.
-Depois o cliente gera poses novas descrevendo a cena (créditos).
+Foto → personagem 3D de PS2, gerado com a API de imagens da OpenAI. Pacote único (R$ 14,90): o personagem
+e 5 imagens que o cliente monta uma a uma (pose, fundo e roupa). Cada imagem é o personagem gerado com fundo
+transparente colado num fundo gerado à parte (`web/src/lib/compose.ts`); o cliente baixa a imagem ou só o
+personagem em PNG. Mais 5 imagens custam R$ 9,90.
 
 ```text
 avatar/
@@ -51,9 +53,9 @@ A aplicação **se recusa a subir** em produção com pagamento ou geração sim
 ## Segurança (resumo)
 
 - Login só pelo SSO `admin.perturbados.com.br` (cookie `perturbados_session` validado via JWKS RS256, `iss` e `aud`). Cada usuário só vê os próprios pedidos.
-- **Admins pagam no mínimo R$ 2** (preços próprios por pacote). **Só o dono (`ADMIN_OWNER`) gera sem pagar**: decidido no servidor, com JWT `role=admin` **e** confirmação em tempo real no `/introspect`, teto diário, registro de quem liberou e alerta a cada uso.
+- **Admins pagam no mínimo R$ 2** (preços próprios). **Só o dono (`ADMIN_OWNER`) gera sem pagar**: decidido no servidor, com JWT `role=admin` **e** confirmação em tempo real no `/introspect`, teto diário, registro de quem liberou e alerta a cada uso.
 - Valor cobrado sempre vem do banco. Webhook com assinatura conferida e status confirmado na API do MP. O mesmo pagamento nunca dispara duas gerações, e pagamento duplicado é estornado.
-- Poses do seu jeito: texto moderado antes de gastar crédito, crédito devolvido quando a geração falha, limite de poses simultâneas e de tentativas barradas.
+- Imagens: pose, fundo e roupa moderados antes de gastar crédito; a roupa digitada é conferida por um modelo pequeno (`OPENAI_TEXT_MODEL`); crédito devolvido quando a geração falha, limite de poses simultâneas e de tentativas barradas.
 - Checagem de `Origin` (CSRF) nas rotas que mudam estado, tipo real da imagem conferido pelos bytes, limite de upload e anti-spam de pedidos.
 - LGPD: fotos originais apagadas em 7 dias (pedidos não pagos em 24h).
 

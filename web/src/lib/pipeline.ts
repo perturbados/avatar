@@ -1,9 +1,10 @@
 import "server-only";
 import crypto from "node:crypto";
 import { env } from "@/lib/env";
-import { STAGE_LABEL, type Aspect, type Outfit, type Pose, type Stage } from "@/lib/catalog";
+import { STAGE_LABEL, type Aspect, type Look, type Outfit, type Pose, type Stage } from "@/lib/catalog";
+import { composeOnBackground, tidyCutout } from "@/lib/compose";
 import type { Order, Outputs } from "@/lib/db/orders";
-import { GenerationError, generateCustomPose, generatePose, generateSheet } from "@/lib/generator";
+import { GenerationError, generateBackground, generateCharacterCutout, generatePose, generateSheet } from "@/lib/generator";
 import { renderMockPng } from "@/lib/mock-assets";
 import { keys, storage } from "@/lib/storage";
 
@@ -99,9 +100,10 @@ async function runCharacterJob(order: Order, hooks: JobHooks) {
   await st.put(keys.sheet(order.id, order.attempt), sheet, "image/png");
   const tSheet = Date.now() - t0;
 
+  // pacote atual: só a ficha (as imagens são pedidas uma a uma). Pedidos antigos ainda têm poses prontas.
   const total = order.poses.length;
   let done = 0;
-  await hooks.progress("poses", 0.35, `${STAGE_LABEL.poses} (0 de ${total})`);
+  if (total) await hooks.progress("poses", 0.35, `${STAGE_LABEL.poses} (0 de ${total})`);
   await Promise.all(
     order.poses.map(async (pose) => {
       await abortIfReplaced();
@@ -129,29 +131,60 @@ export type PoseHooks = {
   failed(reason: GenerationError["reason"], error: string): Promise<void>;
 };
 
-export function startCustomPose(
-  input: { orderId: string; requestId: string; sheetAttempt: number; prompt: string; aspect: Aspect },
-  hooks: PoseHooks,
-) {
+export type ImageRequest = {
+  orderId: string;
+  requestId: string;
+  sheetAttempt: number;
+  /** Pose descrita pelo cliente. */
+  prompt: string;
+  /** Fundo descrito pelo cliente (vazio: um lugar tranquilo que combine com a pose). */
+  background: string;
+  look: Look;
+  outfitText: string | null;
+  aspect: Aspect;
+};
+
+const ASPECT_MOCK: Record<Aspect, [number, number]> = { portrait: [384, 576], square: [480, 480], landscape: [576, 384] };
+
+/**
+ * Uma imagem do pacote: o personagem (fundo transparente, a partir da ficha) e o fundo são gerados em
+ * paralelo e depois montados. Guarda a imagem final e o personagem recortado, que o cliente baixa à parte.
+ */
+export function startCustomPose(input: ImageRequest, hooks: PoseHooks) {
   if (running.has(input.requestId)) return;
   running.add(input.requestId);
   void (async () => {
     const st = await storage();
     const sheet = await st.get(keys.sheet(input.orderId, input.sheetAttempt));
     if (!sheet) throw new GenerationError("internal", "ficha do personagem não encontrada");
-    let png: Buffer;
+    const place = input.background.trim() || `a calm everyday place that fits this pose: ${input.prompt}`;
+    let cutout: Buffer;
+    let background: Buffer;
     if (mock()) {
       await mockDelay();
-      png = renderMockPng("custom");
+      cutout = renderMockPng("custom", { background: false });
+      background = renderMockPng("custom", { figure: false, size: ASPECT_MOCK[input.aspect] });
     } else {
-      png = await limited(() => generateCustomPose(sheet, input.prompt, input.aspect));
+      [cutout, background] = await Promise.all([
+        limited(() => generateCharacterCutout(sheet, input.prompt, input.look, input.outfitText)),
+        limited(() => generateBackground(place, input.aspect)),
+      ]);
     }
-    await st.put(keys.custom(input.orderId, input.requestId), png, "image/png");
+    let final: Buffer;
+    let tidy: Buffer;
+    try {
+      final = composeOnBackground(background, cutout);
+      tidy = tidyCutout(cutout);
+    } catch (err) {
+      throw new GenerationError("internal", `montagem da imagem: ${String(err)}`);
+    }
+    await st.put(keys.customCutout(input.orderId, input.requestId), tidy, "image/png");
+    await st.put(keys.custom(input.orderId, input.requestId), final, "image/png");
     await hooks.completed();
   })()
     .catch(async (err) => {
       const ge = err instanceof GenerationError ? err : new GenerationError("internal", String(err));
-      console.error(`[pipeline] pose ${input.requestId} falhou (${ge.reason}): ${ge.message}`);
+      console.error(`[pipeline] imagem ${input.requestId} falhou (${ge.reason}): ${ge.message}`);
       await hooks.failed(ge.reason, ge.message).catch((e) => console.error("[pipeline] erro ao registrar falha", e));
     })
     .finally(() => running.delete(input.requestId));

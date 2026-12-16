@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/hooks/use-session";
-import { OUTFIT_LABEL, PACKAGE_INFO, formatBRL } from "@/lib/catalog";
+import { PACKAGE_INFO, formatBRL } from "@/lib/catalog";
 import { PaymentPanel } from "./payment-panel";
 import { ProgressPanel } from "./progress-panel";
 import { ResultsPanel } from "./results-panel";
@@ -106,13 +106,13 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
             </Link>
           )}
           <h1 className="font-heading text-lg">
-            {isCredits ? `Pacote de ${order.credits_qty} poses` : PACKAGE_INFO[order.package as keyof typeof PACKAGE_INFO].label}
+            {isCredits ? `+${order.credits_qty} imagens` : PACKAGE_INFO[order.package as keyof typeof PACKAGE_INFO].label}
           </h1>
           <p className="text-sm text-muted-foreground">
-            {!isCredits && (
+            {!isCredits && order.poses.length > 0 && <>{order.poses.length} poses prontas · </>}
+            {!isCredits && order.results && (
               <>
-                {order.poses.length} poses prontas
-                {order.outfit && order.outfit !== "auto" ? ` · ${OUTFIT_LABEL[order.outfit]}` : ""} ·{" "}
+                {order.credits_balance} {order.credits_balance === 1 ? "imagem disponível" : "imagens disponíveis"} ·{" "}
               </>
             )}
             {order.free_grant ? "liberado por admin" : formatBRL(order.amount_cents)}
@@ -138,12 +138,12 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
       {isCredits && (order.status === "paid" || order.status === "completed") && (
         <Alert>
           <CheckCircle2 />
-          <AlertTitle>Pagamento confirmado: {order.credits_qty} poses adicionadas</AlertTitle>
+          <AlertTitle>Pagamento confirmado: +{order.credits_qty} imagens</AlertTitle>
           <AlertDescription className="space-y-3">
-            <p>Já dá para criar as novas poses na página do personagem.</p>
+            <p>Já dá para criar as novas imagens na página do personagem.</p>
             {order.parent_id && (
               <Button nativeButton={false} render={<Link href={`/pedido/${order.parent_id}`} />}>
-                Criar poses agora
+                Criar imagens agora
               </Button>
             )}
           </AlertDescription>

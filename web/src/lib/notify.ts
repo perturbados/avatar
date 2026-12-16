@@ -69,8 +69,8 @@ export async function emailOrderCompleted(order: Order) {
       "Seu personagem de PS2 está pronto! 🎮",
       layout(
         "Seu personagem está pronto",
-        `<p>Seu personagem de PS2 e as ${order.poses.length} poses do pacote já estão disponíveis.</p>
-         <p>Na página do personagem você baixa as imagens e cria poses novas do seu jeito: é só descrever a cena.</p>`,
+        `<p>Seu personagem de PS2 está pronto.</p>
+         <p>Na página do personagem você monta as suas imagens: escolha a pose, o fundo e a roupa de cada uma.</p>`,
         { href: url, label: "Ver meu personagem" },
       ),
     );

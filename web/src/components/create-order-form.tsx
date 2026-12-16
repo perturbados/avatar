@@ -9,31 +9,27 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/hooks/use-session";
-import { OUTFIT_LABEL, OUTFITS, PACKAGE_INFO, PACKAGES, formatBRL, type Outfit, type PackageId } from "@/lib/catalog";
+import { PACKAGE_INFO, formatBRL } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
 
 const ACCEPT = ["image/jpeg", "image/png", "image/webp"];
 
 export function CreateOrderForm({
-  initialPackage,
-  prices: basePrices,
-  adminPrices,
+  price: basePrice,
+  adminPrice,
   maxMb,
 }: {
-  initialPackage: PackageId;
-  prices: Record<PackageId, number>;
-  adminPrices: Record<PackageId, number>;
+  price: number;
+  /** Preço para admins (mínimo de R$ 2); o dono do projeto ainda pode gerar sem pagar. */
+  adminPrice: number;
   maxMb: number;
 }) {
   const router = useRouter();
   const session = useSession();
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const [pkg, setPkg] = useState<PackageId>(initialPackage);
-  const [outfit, setOutfit] = useState<Outfit>("auto");
   const [consent, setConsent] = useState(false);
   const [free, setFree] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -65,8 +61,7 @@ export function CreateOrderForm({
     try {
       const fd = new FormData();
       fd.set("image", file);
-      fd.set("package", pkg);
-      fd.set("outfit", outfit);
+      fd.set("package", "basic");
       fd.set("consent", "true");
       if (free) fd.set("free", "true");
       const res = await fetch("/api/orders", { method: "POST", body: fd });
@@ -103,7 +98,7 @@ export function CreateOrderForm({
   const isAdmin = session.user.is_admin;
   const isOwner = session.user.is_owner;
   // Só exibição: o servidor decide o preço de verdade (e confere o admin em tempo real).
-  const prices: Record<PackageId, number> = isAdmin ? adminPrices : basePrices;
+  const price = isAdmin ? adminPrice : basePrice;
 
   return (
     <form onSubmit={submit} className="space-y-8">
@@ -171,50 +166,17 @@ export function CreateOrderForm({
       {/* 2. Pacote */}
       <section className="space-y-3">
         <h2 className="font-heading text-xs text-primary">2 · Pacote</h2>
-        <RadioGroup value={pkg} onValueChange={(v) => setPkg(v as PackageId)} className="grid gap-3 sm:grid-cols-2">
-          {PACKAGES.map((p) => (
-            <Label
-              key={p}
-              htmlFor={`pkg-${p}`}
-              className={cn(
-                "flex cursor-pointer items-start gap-3 rounded-xl border bg-card p-4 font-normal",
-                pkg === p && "border-primary ring-1 ring-primary",
-              )}
-            >
-              <RadioGroupItem id={`pkg-${p}`} value={p} className="mt-1" />
-              <div className="space-y-1">
-                <div className="flex items-baseline justify-between gap-4">
-                  <span className="font-medium">{PACKAGE_INFO[p].label}</span>
-                  <span className={cn("font-heading text-xs", free && "line-through opacity-50")}>{formatBRL(prices[p])}</span>
-                </div>
-                <p className="text-sm text-muted-foreground">{PACKAGE_INFO[p].bullets.join(" · ")}</p>
-              </div>
-            </Label>
-          ))}
-        </RadioGroup>
-      </section>
-
-      {/* 3. Roupa */}
-      <section className="space-y-3">
-        <h2 className="font-heading text-xs text-primary">3 · Roupa</h2>
-        <p className="text-sm text-muted-foreground">
-          A parte de cima vem da sua foto. Se ela não mostra o corpo inteiro, escolha o que vai na parte de baixo.
-        </p>
-        <RadioGroup value={outfit} onValueChange={(v) => setOutfit(v as Outfit)} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {OUTFITS.map((o) => (
-            <Label
-              key={o}
-              htmlFor={`outfit-${o}`}
-              className={cn(
-                "flex cursor-pointer items-center gap-2 rounded-xl border bg-card p-3 text-sm font-normal",
-                outfit === o && "border-primary ring-1 ring-primary",
-              )}
-            >
-              <RadioGroupItem id={`outfit-${o}`} value={o} />
-              {OUTFIT_LABEL[o]}
-            </Label>
-          ))}
-        </RadioGroup>
+        <div className="rounded-xl border border-primary bg-card p-4 ring-1 ring-primary">
+          <div className="flex items-baseline justify-between gap-4">
+            <span className="font-medium">{PACKAGE_INFO.basic.label}</span>
+            <span className={cn("font-heading text-xs", free && "line-through opacity-50")}>{formatBRL(price)}</span>
+          </div>
+          <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
+            {PACKAGE_INFO.basic.bullets.map((b) => (
+              <li key={b}>· {b}</li>
+            ))}
+          </ul>
+        </div>
       </section>
 
       {isAdmin && (
@@ -242,7 +204,7 @@ export function CreateOrderForm({
 
       <Button type="submit" size="lg" className="h-11 w-full text-base" disabled={submitting}>
         {submitting && <Loader2 className="animate-spin" data-icon="inline-start" />}
-        {free ? "Gerar agora (admin)" : `Continuar para o pagamento · ${formatBRL(prices[pkg])}`}
+        {free ? "Gerar agora (admin)" : `Continuar para o pagamento · ${formatBRL(price)}`}
       </Button>
     </form>
   );

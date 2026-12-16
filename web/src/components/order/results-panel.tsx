@@ -7,18 +7,35 @@ import {
   AlertTriangle,
   Download,
   Loader2,
+  PenLine,
   RectangleHorizontal,
   RectangleVertical,
   RotateCcw,
   Share2,
+  Shirt,
   ShoppingCart,
   Sparkles,
   Square,
+  UserRound,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ASPECTS, ASPECT_INFO, CUSTOM_POSE_MAX_CHARS, POSE_LABEL, formatBRL, type Aspect } from "@/lib/catalog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  ASPECTS,
+  ASPECT_INFO,
+  BACKGROUND_MAX_CHARS,
+  CUSTOM_POSE_MAX_CHARS,
+  LOOKS,
+  LOOK_LABEL,
+  OUTFIT_TEXT_MAX_CHARS,
+  POSE_LABEL,
+  formatBRL,
+  type Aspect,
+  type Look,
+} from "@/lib/catalog";
 import type { CustomPose, ImageLink, PublicOrder } from "./types";
 
 async function share(url: string, filename: string) {
@@ -40,19 +57,29 @@ async function share(url: string, filename: string) {
   toast.info("Imagem baixada: é só postar no Instagram ou TikTok.");
 }
 
-const IDEAS = [
-  "tocando guitarra num palco com luzes coloridas",
-  "surfando uma onda gigante",
-  "de astronauta flutuando no espaço",
-  "cozinhando uma pizza numa cozinha aconchegante",
-  "andando de bicicleta numa rua com árvores no outono",
+const POSE_IDEAS = [
+  "acenando com um sorriso",
+  "tocando guitarra, empolgado",
+  "andando de skate, fazendo uma manobra",
+  "sentado lendo um livro",
+  "comemorando com os braços para cima",
 ];
+const BG_IDEAS = [
+  "uma praia ao pôr do sol",
+  "uma rua de cidade com prédios e árvores",
+  "um quarto aconchegante com videogame",
+  "um parque com grama e lago",
+  "um palco de show com luzes",
+];
+
+const textareaCls =
+  "w-full min-w-0 resize-none rounded-lg border border-input bg-transparent px-3 py-2 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30";
 
 export function ResultsPanel({ order, onChange }: { order: PublicOrder; onChange: () => Promise<unknown> }) {
   const [regenerating, setRegenerating] = useState(false);
 
   async function regenerate() {
-    if (!confirm("Gerar o personagem de novo? Você tem 1 nova geração grátis e o personagem e as poses do pacote serão substituídos.")) return;
+    if (!confirm("Gerar o personagem de novo? Você tem 1 nova geração grátis e o personagem atual será substituído (as imagens já feitas continuam).")) return;
     setRegenerating(true);
     const res = await fetch(`/api/orders/${order.id}/regenerate`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
@@ -70,19 +97,21 @@ export function ResultsPanel({ order, onChange }: { order: PublicOrder; onChange
       <Card>
         <CardHeader>
           <CardTitle>Seu personagem</CardTitle>
-          <CardDescription>Baixe as imagens ou compartilhe direto do celular.</CardDescription>
+          <CardDescription>É ele que aparece em todas as suas imagens.</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-6 lg:grid-cols-[1fr_1.4fr]">
+        <CardContent className={poses.length ? "grid gap-6 lg:grid-cols-[1fr_1.4fr]" : "max-w-xs"}>
           <figure className="space-y-3">
             <ImageCard image={sheet} alt="Ficha do personagem" label="Personagem" filename="personagem.png" />
           </figure>
-          <ul className="grid grid-cols-2 gap-3 self-start">
-            {poses.map((p) => (
-              <li key={p.pose}>
-                <ImageCard image={p} alt={POSE_LABEL[p.pose]} label={POSE_LABEL[p.pose]} filename={`pose-${p.pose}.png`} />
-              </li>
-            ))}
-          </ul>
+          {poses.length > 0 && (
+            <ul className="grid grid-cols-2 gap-3 self-start">
+              {poses.map((p) => (
+                <li key={p.pose}>
+                  <ImageCard image={p} alt={POSE_LABEL[p.pose]} label={POSE_LABEL[p.pose]} filename={`pose-${p.pose}.png`} />
+                </li>
+              ))}
+            </ul>
+          )}
         </CardContent>
         {order.can_regenerate && order.is_owner && (
           <CardContent>
@@ -105,25 +134,31 @@ export function ResultsPanel({ order, onChange }: { order: PublicOrder; onChange
 function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => Promise<unknown> }) {
   const router = useRouter();
   const [prompt, setPrompt] = useState("");
+  const [background, setBackground] = useState("");
+  const [look, setLook] = useState<Look>("current");
+  const [outfitText, setOutfitText] = useState("");
   const [aspect, setAspect] = useState<Aspect>("portrait");
   const [sending, setSending] = useState(false);
   const [buying, setBuying] = useState(false);
   const busy = order.status === "processing";
   const canCreate = order.is_owner && order.credits_balance > 0 && !busy;
+  const off = !canCreate || sending;
+  const n = order.id.charCodeAt(0);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
-    if (prompt.trim().length < 3) return toast.error("Descreva a pose ou a cena.");
+    if (prompt.trim().length < 3) return toast.error("Descreva a pose.");
+    if (look === "custom" && outfitText.trim().length < 3) return toast.error("Descreva a roupa ou escolha uma das opções.");
     setSending(true);
     const res = await fetch(`/api/orders/${order.id}/poses`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt, aspect }),
+      body: JSON.stringify({ prompt, background, look, outfit_text: look === "custom" ? outfitText : undefined, aspect }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) toast.error(data.error ?? "Não foi possível gerar a pose.");
+    if (!res.ok) toast.error(data.error ?? "Não foi possível gerar a imagem.");
     else {
-      toast.success("Pose em produção! Fica pronta em cerca de 1 minuto.");
+      toast.success("Imagem em produção! Fica pronta em cerca de 1 minuto.");
       setPrompt("");
     }
     await onChange();
@@ -146,64 +181,111 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Sparkles className="size-5 text-accent" /> Poses do seu jeito
+          <Sparkles className="size-5 text-accent" /> Suas imagens
         </CardTitle>
         <CardDescription>
-          Descreva a cena e o seu personagem aparece nela, com a mesma cara e o mesmo estilo.
+          Monte cada imagem: a pose, o fundo e a roupa. Cada uma vem também com o personagem recortado (PNG transparente).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         {order.is_owner && (
-          <form onSubmit={create} className="space-y-3">
-            <textarea
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value.slice(0, CUSTOM_POSE_MAX_CHARS))}
-              placeholder={`Ex.: ${IDEAS[order.id.charCodeAt(0) % IDEAS.length]}`}
-              rows={3}
-              disabled={!canCreate || sending}
-              className="w-full min-w-0 resize-none rounded-lg border border-input bg-transparent px-3 py-2 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30"
-            />
-            <div role="radiogroup" aria-label="Formato da imagem" className="flex flex-wrap gap-2">
-              {ASPECTS.map((a) => {
-                const Icon = ASPECT_ICON[a];
-                return (
+          <form onSubmit={create} className="space-y-5">
+            <div className="space-y-2">
+              <Label htmlFor="pose-text">Pose</Label>
+              <textarea
+                id="pose-text"
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value.slice(0, CUSTOM_POSE_MAX_CHARS))}
+                placeholder={`Ex.: ${POSE_IDEAS[n % POSE_IDEAS.length]}`}
+                rows={2}
+                disabled={off}
+                className={textareaCls}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="bg-text">
+                Fundo <span className="font-normal text-muted-foreground">(opcional)</span>
+              </Label>
+              <textarea
+                id="bg-text"
+                value={background}
+                onChange={(e) => setBackground(e.target.value.slice(0, BACKGROUND_MAX_CHARS))}
+                placeholder={`Ex.: ${BG_IDEAS[n % BG_IDEAS.length]}`}
+                rows={2}
+                disabled={off}
+                className={textareaCls}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label id="look-label">Roupa</Label>
+              <div role="radiogroup" aria-labelledby="look-label" className="flex flex-wrap gap-2">
+                {LOOKS.map((l) => (
                   <Button
-                    key={a}
+                    key={l}
                     type="button"
                     role="radio"
-                    aria-checked={aspect === a}
+                    aria-checked={look === l}
                     size="sm"
-                    variant={aspect === a ? "default" : "outline"}
-                    disabled={!canCreate || sending}
-                    onClick={() => setAspect(a)}
+                    variant={look === l ? "default" : "outline"}
+                    disabled={off}
+                    onClick={() => setLook(l)}
                   >
-                    <Icon data-icon="inline-start" />
-                    {ASPECT_INFO[a].label}
+                    {l === "current" && <Shirt data-icon="inline-start" />}
+                    {l === "custom" && <PenLine data-icon="inline-start" />}
+                    {LOOK_LABEL[l]}
                   </Button>
-                );
-              })}
+                ))}
+              </div>
+              {look === "custom" && (
+                <Input
+                  value={outfitText}
+                  onChange={(e) => setOutfitText(e.target.value.slice(0, OUTFIT_TEXT_MAX_CHARS))}
+                  placeholder="Ex.: jaqueta jeans, camiseta branca e tênis vermelho"
+                  disabled={off}
+                  aria-label="Descreva a roupa"
+                  autoFocus
+                />
+              )}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-sm text-muted-foreground">
-                <Badge variant={order.credits_balance > 0 ? "default" : "secondary"} className="mr-2">
-                  {order.credits_balance} {order.credits_balance === 1 ? "pose disponível" : "poses disponíveis"}
-                </Badge>
-                <span className="font-mono text-xs">
-                  {prompt.length}/{CUSTOM_POSE_MAX_CHARS}
-                </span>
-              </span>
+            <div className="space-y-2">
+              <Label id="aspect-label">Formato</Label>
+              <div role="radiogroup" aria-labelledby="aspect-label" className="flex flex-wrap gap-2">
+                {ASPECTS.map((a) => {
+                  const Icon = ASPECT_ICON[a];
+                  return (
+                    <Button
+                      key={a}
+                      type="button"
+                      role="radio"
+                      aria-checked={aspect === a}
+                      size="sm"
+                      variant={aspect === a ? "default" : "outline"}
+                      disabled={off}
+                      onClick={() => setAspect(a)}
+                    >
+                      <Icon data-icon="inline-start" />
+                      {ASPECT_INFO[a].label}
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <Badge variant={order.credits_balance > 0 ? "default" : "secondary"}>
+                {order.credits_balance} {order.credits_balance === 1 ? "imagem disponível" : "imagens disponíveis"}
+              </Badge>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="outline" onClick={buy} disabled={buying}>
                   {buying ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <ShoppingCart data-icon="inline-start" />}
-                  +{order.pose_pack.size} poses por {formatBRL(order.pose_pack.price_cents)}
+                  +{order.pose_pack.size} imagens por {formatBRL(order.pose_pack.price_cents)}
                 </Button>
-                <Button type="submit" disabled={!canCreate || sending}>
+                <Button type="submit" disabled={off}>
                   {sending ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Sparkles data-icon="inline-start" />}
-                  Gerar pose
+                  Gerar imagem
                 </Button>
               </div>
             </div>
-            {busy && <p className="text-sm text-muted-foreground">Espere a nova geração do personagem terminar para criar poses.</p>}
+            {busy && <p className="text-sm text-muted-foreground">Espere a nova geração do personagem terminar para criar imagens.</p>}
           </form>
         )}
 
@@ -216,7 +298,7 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">Nenhuma pose personalizada ainda.</p>
+          <p className="text-sm text-muted-foreground">Nenhuma imagem ainda. Monte a primeira acima.</p>
         )}
       </CardContent>
     </Card>
@@ -231,9 +313,17 @@ const ASPECT_ICON: Record<Aspect, typeof Square> = {
 
 function CustomPoseCard({ pose }: { pose: CustomPose }) {
   const ratio = ASPECT_INFO[pose.aspect ?? "portrait"].ratio;
+  const label = pose.background ? `${pose.prompt} · ${pose.background}` : pose.prompt;
   if (pose.status === "completed" && pose.image) {
     return (
-      <ImageCard image={pose.image} alt={pose.prompt} label={pose.prompt} filename={`pose-${pose.id.slice(0, 8)}.png`} ratio={ratio} />
+      <ImageCard
+        image={pose.image}
+        cutout={pose.cutout}
+        alt={label}
+        label={label}
+        filename={`imagem-${pose.id.slice(0, 8)}.png`}
+        ratio={ratio}
+      />
     );
   }
   return (
@@ -243,7 +333,7 @@ function CustomPoseCard({ pose }: { pose: CustomPose }) {
       ) : (
         <AlertTriangle className="size-6 text-destructive" />
       )}
-      <p className="line-clamp-3 text-xs">{pose.prompt}</p>
+      <p className="line-clamp-3 text-xs">{label}</p>
       <p className="text-xs text-muted-foreground">
         {pose.status === "processing"
           ? "Gerando…"
@@ -257,12 +347,15 @@ function CustomPoseCard({ pose }: { pose: CustomPose }) {
 
 function ImageCard({
   image,
+  cutout,
   alt,
   label,
   filename,
   ratio = "2/3",
 }: {
   image: ImageLink;
+  /** Personagem recortado (PNG transparente), quando a imagem tem. */
+  cutout?: ImageLink | null;
   alt: string;
   label: string;
   filename: string;
@@ -282,11 +375,22 @@ function ImageCard({
           <Button variant="ghost" size="icon-xs" aria-label="Compartilhar" onClick={() => share(image.url, filename)}>
             <Share2 />
           </Button>
-          <Button variant="ghost" size="icon-xs" aria-label="Baixar" nativeButton={false} render={<a href={image.download_url} download />}>
+          <Button variant="ghost" size="icon-xs" aria-label="Baixar imagem" title="Baixar imagem" nativeButton={false} render={<a href={image.download_url} download />}>
             <Download />
           </Button>
         </span>
       </div>
+      {cutout && (
+        <Button
+          variant="secondary"
+          size="sm"
+          className="w-full rounded-none"
+          nativeButton={false}
+          render={<a href={cutout.download_url} download />}
+        >
+          <UserRound data-icon="inline-start" /> Só o personagem (PNG)
+        </Button>
+      )}
     </div>
   );
 }

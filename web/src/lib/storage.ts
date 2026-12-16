@@ -224,4 +224,6 @@ export const keys = {
   sheet: (orderId: string, attempt: number) => `outputs/${orderId}/a${attempt}/sheet.png`,
   pose: (orderId: string, attempt: number, pose: string) => `outputs/${orderId}/a${attempt}/poses/${pose}.png`,
   custom: (orderId: string, requestId: string) => `outputs/${orderId}/custom/${requestId}.png`,
+  /** Só o personagem, com fundo transparente (download à parte da imagem montada). */
+  customCutout: (orderId: string, requestId: string) => `outputs/${orderId}/custom/${requestId}-personagem.png`,
 };

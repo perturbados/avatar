@@ -64,9 +64,15 @@ const SHAPE: Record<Kind, { la: number; ra: number; ll: number; rl: number }> = 
   cafe: { la: 70, ra: -40, ll: 80, rl: -80 },
 };
 
-export function renderMockPng(kind: Kind) {
-  const W = 384;
-  const H = 576;
+/**
+ * `figure: false` gera só o fundo; `background: false` gera só o boneco com fundo transparente
+ * (como o personagem recortado da geração real). `size` muda o formato (padrão: em pé).
+ */
+export function renderMockPng(
+  kind: Kind,
+  { figure = true, background = true, size = [384, 576] }: { figure?: boolean; background?: boolean; size?: [number, number] } = {},
+) {
+  const [W, H] = size;
   const img = new Uint8Array(W * H * 4);
   const set = (x: number, y: number, c: RGB) => {
     x = Math.round(x);
@@ -79,11 +85,14 @@ export function renderMockPng(kind: Kind) {
     img[i + 3] = 255;
   };
   const [top, bottom] = BG[kind];
-  for (let y = 0; y < H; y++) {
-    const t = y / H;
-    const c = [0, 1, 2].map((k) => Math.round(top[k] * (1 - t) + bottom[k] * t)) as RGB;
-    for (let x = 0; x < W; x++) set(x, y, c);
+  if (background) {
+    for (let y = 0; y < H; y++) {
+      const t = y / H;
+      const c = [0, 1, 2].map((k) => Math.round(top[k] * (1 - t) + bottom[k] * t)) as RGB;
+      for (let x = 0; x < W; x++) set(x, y, c);
+    }
   }
+  if (!figure) return encodePng(W, H, img);
   const s = W / 96;
   const rect = (x0: number, y0: number, rw: number, rh: number, c: RGB) => {
     for (let y = 0; y < rh * s; y++) for (let x = 0; x < rw * s; x++) set(x0 * s + x, y0 * s + y, c);
