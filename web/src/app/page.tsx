@@ -64,12 +64,17 @@ export default async function Home() {
           </p>
         </div>
         {/* personagens de verdade gerados pelo site (PNG transparente) */}
-        <div className="grid grid-cols-3 items-end gap-3">
-          {[1, 2, 3].map((n) => (
-            <div key={n} className="flex h-72 items-end justify-center rounded-xl border bg-card p-3 md:h-96">
+        {/* largura de cada cartão proporcional ao personagem (largura/altura do PNG): os três ficam da mesma altura */}
+        <div className="flex items-end gap-3">
+          {[0.265, 0.354, 0.547].map((ratio, i) => (
+            <div
+              key={i}
+              style={{ flex: `${ratio} 1 0` }}
+              className="flex h-72 min-w-0 items-end justify-center rounded-xl border bg-card p-3 md:h-96"
+            >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={`/exemplos/personagem-${n}.png`}
+                src={`/exemplos/personagem-${i + 1}.png`}
                 alt="Exemplo de personagem de PS2 criado pelo Retro Avatar"
                 className="h-full w-full object-contain object-bottom"
               />

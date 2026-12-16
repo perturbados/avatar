@@ -9,10 +9,11 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/hooks/use-session";
-import { PACKAGE_INFO, formatBRL } from "@/lib/catalog";
+import { ORDER_NAME_MAX_CHARS, PACKAGE_INFO, formatBRL } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
 
 const ACCEPT = ["image/jpeg", "image/png", "image/webp"];
@@ -32,6 +33,7 @@ export function CreateOrderForm({
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
+  const [name, setName] = useState("");
   const [free, setFree] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -63,6 +65,7 @@ export function CreateOrderForm({
       const fd = new FormData();
       fd.set("image", file);
       fd.set("package", "basic");
+      if (name.trim()) fd.set("name", name.trim());
       fd.set("consent", "true");
       if (free) fd.set("free", "true");
       const res = await fetch("/api/orders", { method: "POST", body: fd });
@@ -162,6 +165,20 @@ export function CreateOrderForm({
           <li className="flex gap-2"><User className="size-4 shrink-0 text-accent" /> Rosto visível, de frente</li>
           <li className="flex gap-2"><ImagePlus className="size-4 shrink-0 text-accent" /> Selfie também funciona</li>
         </ul>
+      </section>
+
+      {/* Nome (opcional): é o que aparece em "Meus pedidos" */}
+      <section className="space-y-2">
+        <Label htmlFor="order-name">
+          Nome do personagem <span className="font-normal text-muted-foreground">(opcional)</span>
+        </Label>
+        <Input
+          id="order-name"
+          value={name}
+          onChange={(e) => setName(e.target.value.slice(0, ORDER_NAME_MAX_CHARS))}
+          placeholder="Ex.: Eu no rolê, Presente da Ana"
+        />
+        <p className="text-xs text-muted-foreground">Ajuda a achar o personagem em Meus pedidos. Dá para mudar depois.</p>
       </section>
 
       {/* 2. Pacote */}

@@ -84,6 +84,8 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 /** Limites dos textos de uma imagem (pose, fundo e roupa digitada). */
 export const CUSTOM_POSE_MAX_CHARS = 300;
+/** Nome que o cliente dá ao personagem (aparece na listagem de pedidos). */
+export const ORDER_NAME_MAX_CHARS = 40;
 export const BACKGROUND_MAX_CHARS = 300;
 export const OUTFIT_TEXT_MAX_CHARS = 150;
 

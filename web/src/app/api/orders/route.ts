@@ -1,15 +1,16 @@
 import { z } from "zod";
 import { env } from "@/lib/env";
-import { OUTFITS, PACKAGES } from "@/lib/catalog";
+import { ORDER_NAME_MAX_CHARS, OUTFITS, PACKAGES } from "@/lib/catalog";
 import { listByUser } from "@/lib/db/orders";
 import { error, json, requireUser } from "@/lib/http";
-import { ForbiddenError, createOrder, sniffImage, toPublic } from "@/lib/orders-service";
+import { ForbiddenError, UserError, createOrder, sniffImage, toPublic } from "@/lib/orders-service";
 
 const fields = z.object({
   package: z.enum(PACKAGES).default("basic"),
   outfit: z.enum(OUTFITS).default("auto"),
   free: z.enum(["true", "false"]).optional(),
   consent: z.literal("true"),
+  name: z.string().max(ORDER_NAME_MAX_CHARS * 2).optional(),
 });
 
 /** Lista os pedidos do usuário logado. */
@@ -48,6 +49,7 @@ export async function POST(req: Request) {
   try {
     const id = await createOrder({
       user,
+      name: parsed.data.name,
       package: parsed.data.package,
       outfit: parsed.data.outfit,
       free: parsed.data.free === "true",
@@ -57,6 +59,7 @@ export async function POST(req: Request) {
     return json({ id }, 201);
   } catch (err) {
     if (err instanceof ForbiddenError) return error(err.message.startsWith("Muitos") ? 429 : 403, err.message);
+    if (err instanceof UserError) return error(422, err.message);
     console.error("[api/orders] erro", err);
     return error(500, "Não foi possível criar o pedido.");
   }

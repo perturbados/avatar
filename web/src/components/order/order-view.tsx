@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/hooks/use-session";
 import { PACKAGE_INFO, formatBRL } from "@/lib/catalog";
 import { PaymentPanel } from "./payment-panel";
+import { OrderName } from "./order-name";
 import { ProgressPanel } from "./progress-panel";
 import { RefundPanel } from "./refund-panel";
 import { ResultsPanel } from "./results-panel";
@@ -106,9 +107,17 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
               <ArrowLeft className="size-4" /> Voltar ao personagem
             </Link>
           )}
-          <h1 className="font-heading text-lg">
-            {isCredits ? `+${order.credits_qty} imagens` : PACKAGE_INFO[order.package as keyof typeof PACKAGE_INFO].label}
-          </h1>
+          {isCredits ? (
+            <h1 className="font-heading text-lg">+{order.credits_qty} imagens</h1>
+          ) : (
+            <OrderName
+              orderId={order.id}
+              name={order.name}
+              fallback={PACKAGE_INFO[order.package as keyof typeof PACKAGE_INFO].label}
+              editable={order.is_owner}
+              onChange={load}
+            />
+          )}
           <p className="text-sm text-muted-foreground">
             {!isCredits && order.poses.length > 0 && <>{order.poses.length} poses prontas · </>}
             {!isCredits && order.results && (

@@ -19,6 +19,8 @@ export type CustomPose = {
 
 /** Espelho de PublicOrder (src/lib/orders-service.ts) para o navegador. */
 export type PublicOrder = {
+  /** Nome dado pelo cliente ao personagem. */
+  name: string | null;
   id: string;
   kind: OrderKind;
   parent_id: string | null;

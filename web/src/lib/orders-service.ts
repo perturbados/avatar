@@ -4,6 +4,7 @@ import { env } from "@/lib/env";
 import {
   BACKGROUND_MAX_CHARS,
   CUSTOM_POSE_MAX_CHARS,
+  ORDER_NAME_MAX_CHARS,
   OUTFIT_TEXT_MAX_CHARS,
   ADMIN_PACKAGE_PRICE_CENTS,
   IMAGES_PER_PACKAGE,
@@ -70,8 +71,23 @@ async function chargeFor(user: SessionUser) {
  * refeita aqui no servidor (JWT + introspect em tempo real + teto diário) e o pedido vai direto para a
  * geração, sem cobrança.
  */
+/** Nome do personagem: espaços normalizados, sem caracteres de controle; vazio = sem nome. */
+export function cleanOrderName(raw: string | null | undefined) {
+  const name = (raw ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+  if (name.length > ORDER_NAME_MAX_CHARS) throw new UserError(`Use no máximo ${ORDER_NAME_MAX_CHARS} caracteres no nome.`);
+  return name || null;
+}
+
+/** Dá (ou tira) o nome de um personagem. Só o dono do pedido. */
+export async function renameOrder(order: Order, user: SessionUser, raw: string | null) {
+  if (order.user_id !== user.id) throw new ForbiddenError("Só o dono do pedido pode mudar o nome.");
+  if (order.kind !== "character") throw new UserError("Só o personagem tem nome.");
+  await repo.setOrderName(order.id, cleanOrderName(raw));
+}
+
 export async function createOrder(input: {
   user: SessionUser;
+  name?: string | null;
   package: PackageId;
   outfit: Outfit;
   free: boolean;
@@ -102,6 +118,7 @@ export async function createOrder(input: {
     kind: "character",
     user_id: user.id,
     email: user.email,
+    name: cleanOrderName(input.name),
     granted_by: input.free ? user.id : null,
     package: input.package,
     outfit: input.outfit,
@@ -400,6 +417,7 @@ export async function requestCustomPose(order: Order, user: SessionUser, input: 
 type ImageLink = { url: string; download_url: string };
 
 export type PublicOrder = {
+  name: string | null;
   id: string;
   kind: OrderKind;
   parent_id: string | null;
@@ -514,6 +532,7 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
 
   return {
     id: order.id,
+    name: order.name ?? null,
     kind: order.kind,
     parent_id: order.parent_id,
     status: order.status,

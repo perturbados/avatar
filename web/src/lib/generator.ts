@@ -68,7 +68,12 @@ function sheetPrompt(outfit: Outfit) {
     "photo clearly shows one; never invent tattoos. Same top as in the photo; if the photo does not show the " +
     "whole body, " +
     OUTFIT_PROMPT[outfit] +
-    " Show the full body from head to feet, standing in a relaxed pose, camera at a medium distance, in a " +
+    " Show the full body from head to feet in a strict T-pose, like a 3D character reference for rigging: " +
+    "standing straight and facing the camera directly (front view), both arms stretched straight out to " +
+    "the sides, horizontal at shoulder height, palms facing down, fingers straight and together, legs " +
+    "straight and slightly apart, feet pointing forward, neutral relaxed face, nothing in the hands. Eye-" +
+    "level camera at a medium distance, the whole figure including both hands fully inside the frame, in " +
+    "a " +
     "PS2-era low-poly environment inspired by the photo's setting. No text."
   );
 }

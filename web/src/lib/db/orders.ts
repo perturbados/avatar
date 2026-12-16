@@ -23,6 +23,8 @@ export interface Order {
   /** ID do usuário no SSO (claims.sub). */
   user_id: string;
   email: string;
+  /** Nome dado pelo cliente ao personagem (null = sem nome). */
+  name: string | null;
   /** Admin que liberou o pedido sem pagamento (null = pedido pago). */
   granted_by: string | null;
   status: OrderStatus;
@@ -110,6 +112,7 @@ export async function createOrder(input: {
   parent_id?: string | null;
   user_id: string;
   email: string;
+  name?: string | null;
   granted_by?: string | null;
   package: Order["package"];
   outfit?: Outfit | null;
@@ -123,10 +126,10 @@ export async function createOrder(input: {
   const d = await db();
   const t = now();
   await d.run(
-    `insert into orders (id, kind, parent_id, user_id, email, granted_by, status, package, outfit, poses, pose_credits, credits_qty,
+    `insert into orders (id, kind, parent_id, user_id, email, name, granted_by, status, package, outfit, poses, pose_credits, credits_qty,
        amount_cents, payment_provider, input_key, created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?j, ?, ?, ?, ?, ?, ?, ?)`,
-    [input.id, input.kind, input.parent_id ?? null, input.user_id, input.email, input.granted_by ?? null, input.package,
+     values (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?j, ?, ?, ?, ?, ?, ?, ?)`,
+    [input.id, input.kind, input.parent_id ?? null, input.user_id, input.email, input.name ?? null, input.granted_by ?? null, input.package,
       input.outfit ?? null, JSON.stringify(input.poses), input.pose_credits ?? 0, input.credits_qty ?? 0,
       input.amount_cents, input.payment_provider, input.input_key ?? null, t, t],
   );
@@ -254,6 +257,11 @@ export async function restoreCompleted(id: string) {
 
 /** Pedido com falha definitiva que teve o pagamento estornado. */
 /** Pedido pago que foi devolvido (desistência ou estorno feito no Mercado Pago). Devolve se mudou algo. */
+export async function setOrderName(id: string, name: string | null) {
+  const d = await db();
+  await d.run(`update orders set name = ?, updated_at = ? where id = ?`, [name, now(), id]);
+}
+
 export async function markRefundedPaid(id: string) {
   const d = await db();
   const n = await d.run(

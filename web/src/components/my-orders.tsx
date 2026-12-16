@@ -57,7 +57,7 @@ export function MyOrders() {
               <CardContent className="flex items-center gap-4">
                 <div className="flex-1 space-y-1">
                   <p className="font-medium">
-                    {o.package === "credits" ? "Mais imagens" : PACKAGE_INFO[o.package].label}
+                    {o.package === "credits" ? "Mais imagens" : o.name || PACKAGE_INFO[o.package].label}
                     {o.poses.length > 0 && ` · ${o.poses.length} poses`}
                   </p>
                   <p className="text-sm text-muted-foreground">

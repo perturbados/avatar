@@ -99,6 +99,7 @@ create table if not exists ${name} (
   parent_id ${id},
   user_id text not null,
   email text not null,
+  name text,
   granted_by text,
   status text not null check (status in ('pending','paid','processing','completed','failed','refunded')),
   package text not null check (package in ('basic','complete','credits')),
@@ -194,6 +195,10 @@ async function migrate(client: Db) {
   for (const [col, ddl] of added) {
     if (poseCols.size > 0 && !poseCols.has(col)) await client.exec(`alter table pose_requests add column ${col} ${ddl}`);
   }
+  // nome que o cliente dá ao personagem (para a listagem)
+  const orderCols = await columns(client, "orders");
+  if (orderCols.size > 0 && !orderCols.has("name")) await client.exec("alter table orders add column name text");
+
   const cols = await columns(client, "orders");
   if (cols.size === 0 || cols.has("kind")) return; // banco novo ou já migrado
   console.log("[db] migrando a tabela orders para o formato do personagem low poly");
