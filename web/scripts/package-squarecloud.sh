@@ -7,6 +7,10 @@ OUT="$WEB/../deploy/squarecloud"
 ZIP="$WEB/../deploy/retro-avatar-squarecloud.zip"
 
 cd "$WEB"
+# Um ID por build: quem estiver com o site aberto durante um deploy recarrega a página ao navegar,
+# em vez de ver "This page couldn't load" (o navegador pediria arquivos da versão anterior).
+export NEXT_DEPLOYMENT_ID="$(git rev-parse --short HEAD 2>/dev/null || echo build)-$(date +%Y%m%d%H%M%S)"
+echo "deploymentId: $NEXT_DEPLOYMENT_ID"
 npm run build
 
 mkdir -p "$OUT"
