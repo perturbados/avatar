@@ -77,7 +77,7 @@ Painel → app → **Settings → Environment Variables**. Variáveis do painel 
 | `UNSAFE_ALLOW_MOCKS_IN_PRODUCTION` | `false` | (texto fixo) |
 | `STORAGE_DRIVER` | `squarecloud` | (texto fixo) |
 | `ADMIN_OWNER` | seu e-mail do SSO | único admin que gera sem pagar (vários separados por vírgula) |
-| `ADMIN_PRICE_BASIC_CENTS`, `ADMIN_PRICE_POSE_PACK_CENTS` | opcional (padrão `500`, `500`) | preço dos outros admins, em centavos; abaixo de 500 vale 500 |
+| — | — | **Preço fixo no código** (`web/src/lib/catalog.ts`): pacote = personagem + 3 imagens por R$ 15,00; +3 imagens para o mesmo personagem pelo mesmo valor; admins pagam R$ 5,00. As antigas `PRICE_*`, `ADMIN_PRICE_*` e `POSE_PACK_SIZE` são ignoradas. |
 | `SQUARECLOUD_BLOB_API_KEY` | a chave do Blob | https://squarecloud.app/account/security → chave com escopos `blob:read` e `blob:write`, **sem** restringir a aplicações (o Square recusa blob + restrição) |
 
 Já estão no `.env` do zip (não precisa mexer): `DATABASE_CERT_PATH=./certs/postgres.pem`, `APP_URL`, `APP_SECRET`, `MP_PUBLIC_KEY`, `PAYMENT_PROVIDER=mercadopago`, SSO, preços e limites.
@@ -127,7 +127,7 @@ Só depois que o domínio estiver respondendo (o MP valida a URL).
    - CPF: `12345678909`
    - E-mail do pagador: **diferente** do e-mail da conta vendedora de teste.
 3. Aprovado → o pedido vai para "gerando" e em 1 a 3 minutos aparecem o personagem e as poses.
-   Depois, na mesma página, teste uma **pose do seu jeito** (gasta 1 crédito) e a compra de **+5 poses**.
+   Depois, na mesma página, teste uma **imagem** (gasta 1 crédito) e a compra de **+3 imagens**.
 4. Pix com credencial de teste gera QR, mas não dá para pagar de verdade: a confirmação vem pelo webhook quando o MP simular.
 
 ## 9. Geração das imagens (OpenAI)
@@ -137,7 +137,7 @@ As imagens são geradas pela API de imagens da OpenAI direto do app (não precis
 1. https://platform.openai.com/api-keys → **Create new secret key** (projeto só para o Retro Avatar, se quiser separar os custos).
 2. https://platform.openai.com/settings/organization/billing → coloque crédito e, de preferência, um **limite de gasto mensal**.
 3. Square Cloud → Environment Variables: `PIPELINE_DRIVER=openai` e `OPENAI_API_KEY=<a chave>` → **Restart**.
-4. Custo por pedido (qualidade `high`): cerca de US$ 0,05 por imagem. Personagem = 5 imagens (~US$ 0,27); Completo = 9 (~US$ 0,50); cada pose do seu jeito ~US$ 0,055.
+4. Custo por pedido (qualidade `high`): cerca de US$ 0,05 por geração. Pacote = personagem + 3 imagens × 2 gerações (personagem recortado + fundo) = 7 gerações (~US$ 0,35); +3 imagens = 6 gerações (~US$ 0,30).
 
 Opcionais: `OPENAI_IMAGE_QUALITY` (`low`/`medium`/`high`), `OPENAI_CONCURRENCY` (imagens ao mesmo tempo, padrão 4), `OPENAI_IMAGE_MODEL`, `OPENAI_TEXT_MODEL` (modelo pequeno que confere se o texto da roupa é mesmo roupa, padrão `gpt-5.4-nano`).
 

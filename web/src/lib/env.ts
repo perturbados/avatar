@@ -45,9 +45,6 @@ const schema = z.object({
   ADMIN_OWNER: z.string().default(""),
   /** Teto diário de pedidos grátis do dono (protege o gasto com a OpenAI se a sessão dele vazar). */
   ADMIN_FREE_DAILY_LIMIT: z.coerce.number().int().min(0).default(20),
-  /** Preços para admins (centavos); abaixo de R$ 2 vale R$ 2. O papel de admin é confirmado em tempo real no admin-perturbados. */
-  ADMIN_PRICE_BASIC_CENTS: z.coerce.number().int().default(500).transform((v) => Math.max(500, v)),
-  ADMIN_PRICE_POSE_PACK_CENTS: z.coerce.number().int().default(500).transform((v) => Math.max(500, v)),
 
   PAYMENT_PROVIDER: z.enum(["mock", "mercadopago"]).default("mock"),
   MP_ACCESS_TOKEN: z.string().optional(),
@@ -71,11 +68,7 @@ const schema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_CHAT_ID: z.string().optional(),
 
-  /** Pacote único: personagem + 5 imagens. */
-  PRICE_BASIC_CENTS: z.coerce.number().int().positive().default(1490),
-  /** Pacote de poses extras para um personagem já criado. */
-  PRICE_POSE_PACK_CENTS: z.coerce.number().int().positive().default(990),
-  POSE_PACK_SIZE: z.coerce.number().int().positive().default(5),
+  // Preços e quantidade de imagens ficam fixos em lib/catalog.ts (não vêm do ambiente).
   INPUT_RETENTION_DAYS: z.coerce.number().int().positive().default(7),
   MAX_UPLOAD_MB: z.coerce.number().positive().default(10),
   /** Liga os jobs internos (varredura de pedidos travados e limpeza LGPD). */

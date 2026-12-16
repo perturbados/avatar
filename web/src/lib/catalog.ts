@@ -33,18 +33,28 @@ export const OUTFIT_LABEL: Record<Outfit, string> = {
 };
 
 /** Pacote à venda: o personagem + créditos para gerar imagens uma a uma. */
+/**
+ * PREÇO ÚNICO, fixo no código de propósito (nenhuma variável de ambiente muda isso):
+ * - pacote = personagem + 3 imagens: R$ 15,00 (admin: R$ 5,00);
+ * - "+3 imagens" para um personagem já criado: o MESMO valor, R$ 15,00 (admin: R$ 5,00).
+ * O dono do projeto (ADMIN_OWNER) pode gerar sem pagar.
+ */
+export const IMAGES_PER_PACKAGE = 3;
+export const PACKAGE_PRICE_CENTS = 1500;
+export const ADMIN_PACKAGE_PRICE_CENTS = 500;
+
 export const PACKAGES = ["basic"] as const;
 /** "complete" só existe em pedidos antigos (antes do pacote único). */
 export type PackageId = (typeof PACKAGES)[number] | "complete";
 
 export const PACKAGE_INFO: Record<PackageId, { label: string; poses: readonly Pose[]; credits: number; bullets: string[] }> = {
   basic: {
-    label: "Personagem + 5 imagens",
+    label: `Personagem + ${IMAGES_PER_PACKAGE} imagens`,
     poses: [],
-    credits: 5,
+    credits: IMAGES_PER_PACKAGE,
     bullets: [
       "Seu personagem de PS2 a partir da foto",
-      "5 imagens: você escolhe a pose, o fundo e a roupa",
+      `${IMAGES_PER_PACKAGE} imagens: você escolhe a pose, o fundo e a roupa`,
       "Cada imagem vem também com o personagem recortado (PNG transparente)",
     ],
   },

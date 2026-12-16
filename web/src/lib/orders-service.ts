@@ -5,7 +5,10 @@ import {
   BACKGROUND_MAX_CHARS,
   CUSTOM_POSE_MAX_CHARS,
   OUTFIT_TEXT_MAX_CHARS,
+  ADMIN_PACKAGE_PRICE_CENTS,
+  IMAGES_PER_PACKAGE,
   PACKAGE_INFO,
+  PACKAGE_PRICE_CENTS,
   type Aspect,
   type Look,
   type OrderKind,
@@ -22,7 +25,7 @@ import { WORKER_ID, startCharacterJob, startCustomPose, type JobHooks } from "@/
 import { isOutfitText, isTextFlagged } from "@/lib/generator";
 import { keys, storage } from "@/lib/storage";
 import { alertOps, emailOrderCompleted, emailOrderFailed } from "@/lib/notify";
-import { adminPrices, confirmAdminRealtime, isOwner, type SessionUser } from "@/lib/auth";
+import { confirmAdminRealtime, isOwner, type SessionUser } from "@/lib/auth";
 
 /** Uma nova geração grátis por pedido concluído (reduz pedidos de reembolso). */
 export const FREE_REGENERATIONS = 1;
@@ -55,10 +58,10 @@ async function checkPendingLimit(user: SessionUser) {
   }
 }
 
-/** Preço de admin (mínimo R$ 2, papel confirmado em tempo real) ou null para cliente comum. */
-async function adminPrice(user: SessionUser, item: "basic" | "pose_pack") {
-  if (!user.is_admin || !(await confirmAdminRealtime(user.id))) return null;
-  return adminPrices()[item];
+/** Quanto este usuário paga pelo pacote ou por +3 imagens (é o mesmo valor). Admin confirmado em tempo real. */
+async function chargeFor(user: SessionUser) {
+  if (user.is_admin && (await confirmAdminRealtime(user.id))) return ADMIN_PACKAGE_PRICE_CENTS;
+  return PACKAGE_PRICE_CENTS;
 }
 
 /**
@@ -87,8 +90,7 @@ export async function createOrder(input: {
   } else {
     await checkPendingLimit(user);
   }
-  const testPrice = input.free ? null : await adminPrice(user, "basic");
-  const amount = input.free ? 0 : (testPrice ?? env().PRICE_BASIC_CENTS);
+  const amount = input.free ? 0 : await chargeFor(user);
 
   const info = PACKAGE_INFO[input.package];
   const id = crypto.randomUUID();
@@ -116,7 +118,7 @@ export async function createOrder(input: {
     await dispatch(id, ["paid"]);
     return id;
   }
-  if (testPrice) await alertOps(`Admin ${user.email} (${user.id}) criou o pedido ${id} com preço de admin (${amount} centavos).`);
+  if (amount === ADMIN_PACKAGE_PRICE_CENTS) await alertOps(`Admin ${user.email} (${user.id}) criou o pedido ${id} com preço de admin (${amount} centavos).`);
   return id;
 }
 
@@ -125,7 +127,7 @@ export async function createCreditsOrder(user: SessionUser, parent: Order) {
   if (parent.kind !== "character" || parent.user_id !== user.id) throw new ForbiddenError("Só o dono do personagem pode comprar poses.");
   if (!parent.result_attempt) throw new UserError("O personagem ainda não ficou pronto.");
   await checkPendingLimit(user);
-  const testPrice = await adminPrice(user, "pose_pack");
+  const amount = await chargeFor(user);
   const id = crypto.randomUUID();
   await repo.createOrder({
     id,
@@ -135,8 +137,8 @@ export async function createCreditsOrder(user: SessionUser, parent: Order) {
     email: user.email,
     package: "credits",
     poses: [],
-    credits_qty: env().POSE_PACK_SIZE,
-    amount_cents: testPrice ?? env().PRICE_POSE_PACK_CENTS,
+    credits_qty: IMAGES_PER_PACKAGE,
+    amount_cents: amount,
     payment_provider: payments().name,
   });
   return id;
@@ -511,9 +513,9 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
     credits_balance: balance,
     partners,
     pose_pack: {
-      size: env().POSE_PACK_SIZE,
+      size: IMAGES_PER_PACKAGE,
       // só exibição: o preço cobrado é recalculado em createCreditsOrder
-      price_cents: viewer?.is_admin ? adminPrices().pose_pack : env().PRICE_POSE_PACK_CENTS,
+      price_cents: viewer?.is_admin ? ADMIN_PACKAGE_PRICE_CENTS : PACKAGE_PRICE_CENTS,
     },
     mock_payment: order.payment_provider === "mock",
     free_grant: !!order.granted_by,

@@ -11,7 +11,7 @@ const pixel = Press_Start_2P({ variable: "--font-pixel", weight: "400", subsets:
 export const metadata: Metadata = {
   title: "Retro Avatar · Vire um personagem de PS2",
   description:
-    "Envie uma foto e vire um personagem de PS2. Monte 5 imagens do seu jeito: pose, fundo e roupa, e baixe o personagem recortado em PNG.",
+    "Envie uma foto e vire um personagem de PS2. Monte 3 imagens do seu jeito: pose, fundo e roupa, e baixe o personagem recortado em PNG.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

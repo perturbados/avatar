@@ -34,11 +34,6 @@ export function isOwner(user: SessionUser | null) {
   return owners.includes(user.email.toLowerCase()) || owners.includes(user.id.toLowerCase());
 }
 
-/** Preços que um admin paga (só exibição no cliente; o servidor recalcula ao criar o pedido). */
-export function adminPrices() {
-  const e = env();
-  return { basic: e.ADMIN_PRICE_BASIC_CENTS, pose_pack: e.ADMIN_PRICE_POSE_PACK_CENTS };
-}
 
 const g = globalThis as unknown as { __retroJwks?: ReturnType<typeof createRemoteJWKSet> };
 function jwks() {

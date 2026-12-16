@@ -1,4 +1,5 @@
 import "server-only";
+import { IMAGES_PER_PACKAGE } from "@/lib/catalog";
 import crypto from "node:crypto";
 import { z } from "zod";
 import { env } from "@/lib/env";
@@ -35,7 +36,7 @@ export class PaymentInputError extends Error {}
 const description = (o: Order) =>
   o.kind === "credits"
     ? `Retro Avatar - +${o.credits_qty} imagens`
-    : "Retro Avatar - Personagem PS2 + 5 imagens";
+    : `Retro Avatar - Personagem PS2 + ${IMAGES_PER_PACKAGE} imagens`;
 
 // ---------------- payload do Brick ----------------
 

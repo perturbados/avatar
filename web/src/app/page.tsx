@@ -5,22 +5,21 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { PACKAGE_INFO, formatBRL } from "@/lib/catalog";
-import { adminPrices, getUser } from "@/lib/auth";
-import { env } from "@/lib/env";
+import { ADMIN_PACKAGE_PRICE_CENTS, IMAGES_PER_PACKAGE, PACKAGE_INFO, PACKAGE_PRICE_CENTS, formatBRL } from "@/lib/catalog";
+import { getUser } from "@/lib/auth";
 import { LowPolyFigure } from "@/components/lowpoly-figure";
 
 
 const STEPS = [
   { icon: Camera, title: "Envie uma foto", text: "Uma selfie com boa luz e o rosto visível já basta." },
-  { icon: CreditCard, title: "Pague o pacote", text: "Personagem + 5 imagens. Pix ou cartão pelo Mercado Pago." },
+  { icon: CreditCard, title: "Pague o pacote", text: `Personagem + ${IMAGES_PER_PACKAGE} imagens por ${formatBRL(PACKAGE_PRICE_CENTS)}. Pix ou cartão pelo Mercado Pago.` },
   { icon: Sparkles, title: "Vire personagem de PS2", text: "Criamos o seu personagem em cerca de 1 minuto." },
   { icon: Wand2, title: "Monte cada imagem", text: "Escolha a pose, o fundo e a roupa. Baixe a imagem ou só o personagem recortado." },
 ];
 
 const FAQ = [
   ["Quanto tempo demora?", "O personagem fica pronto em cerca de 1 minuto depois da confirmação do pagamento. Cada imagem leva mais ou menos 1 minuto. Você acompanha ao vivo."],
-  ["Como funcionam as 5 imagens?", "Na página do personagem você descreve a pose (\"acenando com um sorriso\") e o fundo (\"uma praia ao pôr do sol\"), escolhe a roupa (a da foto, um visual pronto ou uma que você descrever) e o formato. Cada imagem usa 1 das 5; acabou, dá para comprar mais."],
+  [`Como funcionam as ${IMAGES_PER_PACKAGE} imagens?`, `Na página do personagem você descreve a pose (\"acenando com um sorriso\") e o fundo (\"uma praia ao pôr do sol\"), escolhe a roupa (a da foto, um visual pronto ou uma que você descrever) e o formato. Cada imagem usa 1 das ${IMAGES_PER_PACKAGE}; acabou, você libera mais ${IMAGES_PER_PACKAGE} para o mesmo personagem pelo mesmo valor do pacote.`],
   ["Posso baixar só o personagem?", "Sim. Cada imagem vem com o personagem recortado em PNG com fundo transparente, para usar onde quiser."],
   ["Preciso de conta?", "Sim, usamos a conta Perturbados (Google, link por e-mail ou senha). Assim só você vê os seus personagens."],
   ["E se eu não gostar do resultado?", "O personagem tem 1 nova geração grátis. Se algo der errado do nosso lado, o valor é estornado automaticamente; imagem que falha devolve o crédito."],
@@ -30,12 +29,11 @@ const FAQ = [
 export default async function Home() {
   // preços vêm do ambiente em tempo de execução (o mesmo container serve vários preços)
   await connection();
-  const e = env();
   // admin vê o preço que vai pagar de fato (o mesmo da tela de criar e do pagamento)
   const admin = !!(await getUser())?.is_admin;
-  const LIST_PRICE = e.PRICE_BASIC_CENTS;
-  const PRICE = admin ? adminPrices().basic : LIST_PRICE;
-  const POSE_PACK = { size: e.POSE_PACK_SIZE, price: admin ? adminPrices().pose_pack : e.PRICE_POSE_PACK_CENTS };
+  const LIST_PRICE = PACKAGE_PRICE_CENTS;
+  const PRICE = admin ? ADMIN_PACKAGE_PRICE_CENTS : LIST_PRICE;
+  const N = IMAGES_PER_PACKAGE;
   const adminNote = admin ? ` (preço de admin; clientes pagam ${formatBRL(LIST_PRICE)})` : "";
   return (
     <div className="mx-auto w-full max-w-6xl px-4">
@@ -50,7 +48,7 @@ export default async function Home() {
           </h1>
           <p className="max-w-prose text-lg text-muted-foreground">
             Envie uma foto e receba o seu <b className="text-foreground">personagem 3D de PS2</b>, com cara de jogo dos anos 2000 e a sua
-            cara. Depois monte <b className="text-foreground">5 imagens do seu jeito</b>: você escolhe a pose, o fundo e a roupa, e
+            cara. Depois monte <b className="text-foreground">{N} imagens do seu jeito</b>: você escolhe a pose, o fundo e a roupa, e
             ainda baixa o personagem recortado em PNG.
           </p>
           <div className="flex flex-wrap gap-3">
@@ -117,7 +115,7 @@ export default async function Home() {
           </CardFooter>
         </Card>
         <p className="text-sm text-muted-foreground">
-          Acabaram as imagens? Compre mais {POSE_PACK.size} por {formatBRL(POSE_PACK.price)} direto na página do personagem.
+          Acabaram as imagens? Libere mais {N} para o mesmo personagem pelo mesmo valor ({formatBRL(PRICE)}), direto na página dele.
         </p>
       </section>
 
