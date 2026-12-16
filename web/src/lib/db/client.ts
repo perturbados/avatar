@@ -100,6 +100,7 @@ create table if not exists ${name} (
   user_id text not null,
   email text not null,
   name text,
+  deleted_at text,
   granted_by text,
   status text not null check (status in ('pending','paid','processing','completed','failed','refunded')),
   package text not null check (package in ('basic','complete','credits')),
@@ -198,6 +199,8 @@ async function migrate(client: Db) {
   // nome que o cliente dá ao personagem (para a listagem)
   const orderCols = await columns(client, "orders");
   if (orderCols.size > 0 && !orderCols.has("name")) await client.exec("alter table orders add column name text");
+  // pedido pendente que o cliente apagou (some da lista; um pagamento aprovado depois traz de volta)
+  if (orderCols.size > 0 && !orderCols.has("deleted_at")) await client.exec("alter table orders add column deleted_at text");
 
   const cols = await columns(client, "orders");
   if (cols.size === 0 || cols.has("kind")) return; // banco novo ou já migrado

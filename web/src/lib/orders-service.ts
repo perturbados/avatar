@@ -78,6 +78,16 @@ export function cleanOrderName(raw: string | null | undefined) {
   return name || null;
 }
 
+/**
+ * Apaga um pedido que o cliente abriu e não pagou (some de "Meus pedidos"). Não apaga de verdade: se um Pix
+ * gerado antes for pago mesmo assim, o pagamento traz o pedido de volta e a geração começa (ver markPaid).
+ */
+export async function deletePendingOrder(order: Order, user: SessionUser) {
+  if (order.user_id !== user.id) throw new ForbiddenError("Só o dono do pedido pode apagá-lo.");
+  if (order.status !== "pending") throw new UserError("Só dá para apagar pedidos que ainda não foram pagos.");
+  if (!(await repo.hidePendingOrder(order.id))) throw new UserError("Este pedido já foi pago ou apagado.");
+}
+
 /** Dá (ou tira) o nome de um personagem. Só o dono do pedido. */
 export async function renameOrder(order: Order, user: SessionUser, raw: string | null) {
   if (order.user_id !== user.id) throw new ForbiddenError("Só o dono do pedido pode mudar o nome.");
@@ -188,6 +198,7 @@ export function canView(order: Order, user: SessionUser | null) {
  */
 export async function payOrder(order: Order, brickPayload: unknown) {
   if (order.status !== "pending") throw new PaymentInputError("Este pedido já foi pago.");
+  if (order.deleted_at) throw new PaymentInputError("Este pedido foi apagado. Crie um novo.");
   const r = await payments().pay(order, brickPayload);
   await repo.setPaymentData(order.id, r.data);
   if (r.approved) await onPaymentApproved(order.id, r.paymentId);

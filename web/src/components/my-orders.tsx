@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PACKAGE_INFO, formatBRL } from "@/lib/catalog";
 import type { PublicOrder } from "@/components/order/types";
+import { DeletePendingButton } from "@/components/order/delete-pending";
 
 const LABEL: Record<PublicOrder["status"], string> = {
   pending: "Aguardando pagamento",
@@ -67,6 +68,13 @@ export function MyOrders() {
                 <Badge variant={o.status === "completed" ? "default" : o.status === "failed" ? "destructive" : "secondary"}>
                   {LABEL[o.status]}
                 </Badge>
+                {o.status === "pending" && (
+                  <DeletePendingButton
+                    compact
+                    orderId={o.id}
+                    onDeleted={() => setState((s) => ({ ...s, orders: s.orders?.filter((x) => x.id !== o.id) ?? null }))}
+                  />
+                )}
                 <ChevronRight className="size-4 text-muted-foreground" />
               </CardContent>
             </Card>

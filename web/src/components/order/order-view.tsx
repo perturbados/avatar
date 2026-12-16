@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, ArrowLeft, CheckCircle2, LogIn, RotateCcw } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -10,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/hooks/use-session";
 import { PACKAGE_INFO, formatBRL } from "@/lib/catalog";
 import { PaymentPanel } from "./payment-panel";
+import { DeletePendingButton } from "./delete-pending";
 import { OrderName } from "./order-name";
 import { ProgressPanel } from "./progress-panel";
 import { RefundPanel } from "./refund-panel";
@@ -27,6 +29,7 @@ const STATUS_BADGE: Record<PublicOrder["status"], string> = {
 
 export function OrderView({ id, provider, mpPublicKey }: { id: string; provider: "mock" | "mercadopago"; mpPublicKey: string }) {
   const session = useSession();
+  const router = useRouter();
   const [order, setOrder] = useState<PublicOrder | null>(null);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
 
@@ -141,6 +144,13 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
           payerEmail={session.user?.email ?? ""}
           onChange={load}
         />
+      )}
+
+      {order.status === "pending" && order.is_owner && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+          <span>Desistiu de comprar? Apague este pedido para ele sair da sua lista.</span>
+          <DeletePendingButton orderId={order.id} onDeleted={() => router.push(order.parent_id ? `/pedido/${order.parent_id}` : "/pedidos")} />
+        </div>
       )}
 
       {showProgress && <ProgressPanel order={order} />}

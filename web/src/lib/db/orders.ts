@@ -25,6 +25,8 @@ export interface Order {
   email: string;
   /** Nome dado pelo cliente ao personagem (null = sem nome). */
   name: string | null;
+  /** Cliente apagou o pedido antes de pagar (some da lista). */
+  deleted_at: string | null;
   /** Admin que liberou o pedido sem pagamento (null = pedido pago). */
   granted_by: string | null;
   status: OrderStatus;
@@ -156,7 +158,8 @@ export async function markPaid(id: string, paymentId: string) {
   const t = now();
   try {
     const n = await d.run(
-      `update orders set status = 'paid', payment_id = ?, paid_at = ?, updated_at = ? where id = ? and status = 'pending'`,
+      // deleted_at = null: Pix pago depois de o cliente apagar o pedido traz o pedido de volta
+      `update orders set status = 'paid', payment_id = ?, paid_at = ?, deleted_at = null, updated_at = ? where id = ? and status = 'pending'`,
       [paymentId, t, t, id],
     );
     return n === 1;
@@ -257,6 +260,14 @@ export async function restoreCompleted(id: string) {
 
 /** Pedido com falha definitiva que teve o pagamento estornado. */
 /** Pedido pago que foi devolvido (desistência ou estorno feito no Mercado Pago). Devolve se mudou algo. */
+/** Apaga (esconde) um pedido que ainda não foi pago. Devolve false se ele já não estiver pendente. */
+export async function hidePendingOrder(id: string) {
+  const d = await db();
+  const t = now();
+  const n = await d.run(`update orders set deleted_at = ?, updated_at = ? where id = ? and status = 'pending' and deleted_at is null`, [t, t, id]);
+  return n === 1;
+}
+
 export async function setOrderName(id: string, name: string | null) {
   const d = await db();
   await d.run(`update orders set name = ?, updated_at = ? where id = ?`, [name, now(), id]);
@@ -291,7 +302,7 @@ export async function markInputDeleted(id: string) {
 export async function listByUser(userId: string, limit = 50) {
   const d = await db();
   const rows = await d.all(
-    `select * from orders where user_id = ? and kind = 'character' order by created_at desc limit ${Number(limit)}`,
+    `select * from orders where user_id = ? and kind = 'character' and deleted_at is null order by created_at desc limit ${Number(limit)}`,
     [userId],
   );
   return rows.map(hydrate);
