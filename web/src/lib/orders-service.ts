@@ -5,6 +5,7 @@ import {
   BACKGROUND_MAX_CHARS,
   CUSTOM_POSE_MAX_CHARS,
   ORDER_NAME_MAX_CHARS,
+  REGEN_NOTE_MAX_CHARS,
   OUTFIT_TEXT_MAX_CHARS,
   ADMIN_PACKAGE_PRICE_CENTS,
   IMAGES_PER_PACKAGE,
@@ -22,7 +23,7 @@ import {
 import * as repo from "@/lib/db/orders";
 import type { Order } from "@/lib/db/orders";
 import { PaymentInputError, payments } from "@/lib/payments";
-import { WORKER_ID, startCharacterJob, startCustomPose, type JobHooks } from "@/lib/pipeline";
+import { WORKER_ID, sheetCutoutState, startCharacterJob, startCustomPose, startSheetCutout, type JobHooks } from "@/lib/pipeline";
 import { isOutfitText, isTextFlagged } from "@/lib/generator";
 import { keys, storage } from "@/lib/storage";
 import { alertOps, emailOrderCompleted, emailOrderFailed, notifyMoney } from "@/lib/notify";
@@ -86,6 +87,21 @@ export async function deletePendingOrder(order: Order, user: SessionUser) {
   if (order.user_id !== user.id) throw new ForbiddenError("Só o dono do pedido pode apagá-lo.");
   if (order.status !== "pending") throw new UserError("Só dá para apagar pedidos que ainda não foram pagos.");
   if (!(await repo.hidePendingOrder(order.id))) throw new UserError("Este pedido já foi pago ou apagado.");
+}
+
+/**
+ * O personagem da ficha (T-pose) sem o cenário, em PNG. Gerado na primeira vez que o dono pede (1 geração,
+ * sem custo para o cliente) e guardado; uma nova geração do personagem pede um PNG novo.
+ */
+export async function requestSheetCutout(order: Order, user: SessionUser) {
+  if (order.kind !== "character" || order.user_id !== user.id) throw new ForbiddenError("Só o dono do personagem pode fazer isso.");
+  if (order.status === "refunded") throw new UserError("Este pedido foi reembolsado.");
+  const attempt = order.result_attempt;
+  if (!attempt || !order.outputs?.sheet) throw new UserError("O personagem ainda não ficou pronto.");
+  if (order.status === "processing") throw new UserError("Espere a nova geração do personagem terminar.");
+  if (order.sheet_cutout_attempt === attempt) return "ready" as const;
+  startSheetCutout(order.id, attempt, () => repo.setSheetCutoutAttempt(order.id, attempt));
+  return "processing" as const;
 }
 
 /** Dá (ou tira) o nome de um personagem. Só o dono do pedido. */
@@ -304,12 +320,17 @@ async function handleFailure(order: Order) {
 
 // ---------------- nova geração grátis ----------------
 
-export async function regenerate(orderId: string) {
+export async function regenerate(orderId: string, rawNote?: string | null) {
   const order = await repo.getOrder(orderId);
   if (!order || order.kind !== "character") throw new UserError("Pedido não encontrado.");
   if (order.status !== "completed") throw new UserError("Só é possível gerar de novo um pedido concluído.");
   if (order.regen_used >= FREE_REGENERATIONS) throw new UserError("A nova geração grátis já foi usada neste pedido.");
   if (!order.input_key || order.input_deleted_at) throw new UserError("A foto original já foi apagada (prazo de privacidade).");
+  // o que o cliente quer de diferente (opcional): mesmo filtro de conteúdo das poses
+  const note = tidyText(rawNote ?? "") || null;
+  if (note && note.length > REGEN_NOTE_MAX_CHARS) throw new UserError(`Use no máximo ${REGEN_NOTE_MAX_CHARS} caracteres.`);
+  if (note && (await isTextFlagged(note))) throw new UserError("Esse pedido não passou no nosso filtro de conteúdo. Tente outro.");
+  await repo.setRegenNote(orderId, note);
   const started = await dispatch(orderId, ["completed"], { regen: true });
   if (!started) throw new UserError("O pedido já está sendo processado.");
 }
@@ -452,7 +473,13 @@ export type PublicOrder = {
   failure_reason: string | null;
   can_regenerate: boolean;
   is_regenerating: boolean;
-  results: { sheet: ImageLink; poses: (ImageLink & { pose: Pose })[] } | null;
+  results: {
+    sheet: ImageLink;
+    /** A ficha sem o cenário (PNG transparente), quando já foi gerada; e o andamento, quando foi pedida. */
+    sheet_cutout: ImageLink | null;
+    sheet_cutout_state: "processing" | "failed" | null;
+    poses: (ImageLink & { pose: Pose })[];
+  } | null;
   custom_poses: {
     id: string;
     prompt: string;
@@ -501,6 +528,8 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
   if (order.kind === "character" && order.status !== "refunded" && order.outputs?.sheet && shown > 0) {
     results = {
       sheet: await link(keys.sheet(order.id, shown), "personagem.png"),
+      sheet_cutout: order.sheet_cutout_attempt === shown ? await link(keys.sheetCutout(order.id, shown), "personagem-tpose.png") : null,
+      sheet_cutout_state: order.sheet_cutout_attempt === shown ? null : sheetCutoutState(order.id, shown),
       poses: await Promise.all(
         order.outputs.poses.map(async (pose) => ({ pose, ...(await link(keys.pose(order.id, shown, pose), `pose-${pose}.png`)) })),
       ),

@@ -226,4 +226,6 @@ export const keys = {
   custom: (orderId: string, requestId: string) => `outputs/${orderId}/custom/${requestId}.png`,
   /** Só o personagem, com fundo transparente (download à parte da imagem montada). */
   customCutout: (orderId: string, requestId: string) => `outputs/${orderId}/custom/${requestId}-personagem.png`,
+  /** Ficha (T-pose) sem o cenário, em PNG transparente; gerada quando o cliente pede. */
+  sheetCutout: (orderId: string, attempt: number) => `outputs/${orderId}/a${attempt}/personagem.png`,
 };

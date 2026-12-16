@@ -8,6 +8,7 @@ import {
   GenerationError,
   generateBackground,
   generateCharacterCutout,
+  generateSheetCutout,
   generateFittedBackground,
   generatePose,
   generateSheet,
@@ -101,7 +102,9 @@ async function runCharacterJob(order: Order, hooks: JobHooks) {
     await mockDelay();
     sheet = renderMockPng("sheet");
   } else {
-    sheet = await limited(() => generateSheet(photo, ext, (order.outfit ?? "auto") as Outfit));
+    // só na nova geração pedida pelo cliente: o que ele quer de diferente
+    const note = order.regen_used > 0 ? order.regen_note : null;
+    sheet = await limited(() => generateSheet(photo, ext, (order.outfit ?? "auto") as Outfit, note));
   }
   await abortIfReplaced();
   await st.put(keys.sheet(order.id, order.attempt), sheet, "image/png");
@@ -222,4 +225,42 @@ export function startCustomPose(input: ImageRequest, hooks: PoseHooks) {
       await hooks.failed(ge.reason, ge.message).catch((e) => console.error("[pipeline] erro ao registrar falha", e));
     })
     .finally(() => running.delete(input.requestId));
+}
+
+// ---------------- personagem da ficha em PNG (sob demanda) ----------------
+
+/** Recortes da ficha em andamento ou que falharam neste processo (chave: pedido + versão da ficha). */
+const sheetCutoutJobs = new Map<string, { state: "processing" } | { state: "failed"; error: string }>();
+
+export function sheetCutoutState(orderId: string, attempt: number) {
+  return sheetCutoutJobs.get(`${orderId}:${attempt}`)?.state ?? null;
+}
+
+/**
+ * Gera (uma vez por versão da ficha) o personagem da ficha sem o cenário, em PNG transparente.
+ * `done` grava no pedido que o arquivo existe. Repetir enquanto roda não gera de novo.
+ */
+export function startSheetCutout(orderId: string, attempt: number, done: () => Promise<void>) {
+  const id = `${orderId}:${attempt}`;
+  if (sheetCutoutJobs.get(id)?.state === "processing") return;
+  sheetCutoutJobs.set(id, { state: "processing" });
+  void (async () => {
+    const st = await storage();
+    const sheet = await st.get(keys.sheet(orderId, attempt));
+    if (!sheet) throw new GenerationError("internal", "ficha do personagem não encontrada");
+    let cutout: Buffer;
+    if (mock()) {
+      await mockDelay();
+      cutout = renderMockPng("sheet", { background: false });
+    } else {
+      cutout = await limited(() => generateSheetCutout(sheet));
+    }
+    await st.put(keys.sheetCutout(orderId, attempt), tidyCutout(cutout), "image/png");
+    await done();
+    sheetCutoutJobs.delete(id);
+  })().catch((err) => {
+    const msg = err instanceof GenerationError ? err.message : String(err);
+    console.error(`[pipeline] PNG da ficha ${id} falhou: ${msg}`);
+    sheetCutoutJobs.set(id, { state: "failed", error: msg });
+  });
 }

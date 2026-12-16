@@ -27,6 +27,10 @@ export interface Order {
   name: string | null;
   /** Cliente apagou o pedido antes de pagar (some da lista). */
   deleted_at: string | null;
+  /** Versão da ficha (result_attempt) que já tem o personagem recortado em PNG. */
+  sheet_cutout_attempt: number | null;
+  /** "Gerar de novo": o que o cliente pediu de diferente no personagem. */
+  regen_note: string | null;
   /** Admin que liberou o pedido sem pagamento (null = pedido pago). */
   granted_by: string | null;
   status: OrderStatus;
@@ -266,6 +270,16 @@ export async function hidePendingOrder(id: string) {
   const t = now();
   const n = await d.run(`update orders set deleted_at = ?, updated_at = ? where id = ? and status = 'pending' and deleted_at is null`, [t, t, id]);
   return n === 1;
+}
+
+export async function setRegenNote(id: string, note: string | null) {
+  const d = await db();
+  await d.run(`update orders set regen_note = ?, updated_at = ? where id = ?`, [note, now(), id]);
+}
+
+export async function setSheetCutoutAttempt(id: string, attempt: number) {
+  const d = await db();
+  await d.run(`update orders set sheet_cutout_attempt = ?, updated_at = ? where id = ?`, [attempt, now(), id]);
 }
 
 export async function setOrderName(id: string, name: string | null) {

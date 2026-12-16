@@ -46,7 +46,11 @@ const OUTFIT_PROMPT: Record<Outfit, string> = {
   cargo: "complete the outfit with cargo pants and combat boots that go with the top.",
 };
 
-function sheetPrompt(outfit: Outfit) {
+export function sheetPrompt(outfit: Outfit, note?: string | null) {
+  const fix = note?.trim()
+    ? " This is a second attempt. What the customer wants different from the first attempt (it may be in " +
+      `Portuguese; apply it faithfully while keeping everything else in this description): «${clean(note)}». `
+    : "";
   return (
     STYLE +
     "The face must look like an early PS2 game character, NOT a photo: a VERY low-polygon head, blocky and " +
@@ -74,7 +78,8 @@ function sheetPrompt(outfit: Outfit) {
     "straight and slightly apart, feet pointing forward, neutral relaxed face, nothing in the hands. Eye-" +
     "level camera at a medium distance, the whole figure including both hands fully inside the frame, in " +
     "a " +
-    "PS2-era low-poly environment inspired by the photo's setting. No text."
+    "PS2-era low-poly environment inspired by the photo's setting. No text." +
+    fix
   );
 }
 
@@ -315,8 +320,22 @@ async function imageCall({ prompt, images, mask, size = ASPECT_INFO.portrait.siz
 const MIME: Record<string, string> = { jpg: "image/jpeg", png: "image/png", webp: "image/webp" };
 
 /** Foto → ficha do personagem (PNG). */
-export function generateSheet(photo: Buffer, ext: string, outfit: Outfit) {
-  return imageCall({ images: [{ data: photo, mime: MIME[ext] ?? "image/jpeg", name: `foto.${ext}` }], prompt: sheetPrompt(outfit) });
+export function generateSheet(photo: Buffer, ext: string, outfit: Outfit, note?: string | null) {
+  return imageCall({ images: [{ data: photo, mime: MIME[ext] ?? "image/jpeg", name: `foto.${ext}` }], prompt: sheetPrompt(outfit, note) });
+}
+
+/** Ficha → o mesmo personagem na mesma T-pose, sem o cenário (PNG transparente, para baixar). */
+export function generateSheetCutout(sheet: Buffer) {
+  return imageCall({
+    images: [{ data: sheet, mime: "image/png", name: "ficha.png" }],
+    prompt:
+      "The SAME PS2-era low-poly character from the image, with the identical model, face, hair, clothes, colors, " +
+      "textures and proportions, in exactly the same strict T-pose, front view, same camera distance: full body from " +
+      "head to feet with both hands fully inside the frame. Remove the whole environment: isolated on a transparent " +
+      "background, no floor, no ground shadow, no scenery, no other people, no text. Clean edges. Keep the same retro " +
+      "PS2 render.",
+    transparent: true,
+  });
 }
 
 /** Ficha → pose do pacote (PNG). */

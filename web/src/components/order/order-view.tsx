@@ -50,7 +50,10 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
   const fatal = !!error && [401, 403, 404].includes(error.status);
   const active =
     !fatal &&
-    (!order || ["pending", "paid", "processing"].includes(order.status) || order.custom_poses.some((p) => p.status === "processing"));
+    (!order ||
+      ["pending", "paid", "processing"].includes(order.status) ||
+      order.custom_poses.some((p) => p.status === "processing") ||
+      order.results?.sheet_cutout_state === "processing");
   const pending = order?.status === "pending";
 
   // Atualização ao vivo: consulta a cada 2s enquanto houver algo em andamento. Volta a consultar sozinha

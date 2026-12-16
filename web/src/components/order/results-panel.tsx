@@ -38,6 +38,7 @@ import {
   LOOK_LABEL,
   OUTFIT_TEXT_MAX_CHARS,
   POSE_LABEL,
+  REGEN_NOTE_MAX_CHARS,
   formatBRL,
   type Aspect,
   type Look,
@@ -94,21 +95,25 @@ export function ResultsPanel({
   onChange: () => Promise<unknown>;
 }) {
   const [regenerating, setRegenerating] = useState(false);
+  // "Gerar de novo" abre um campo para dizer o que mudar antes de confirmar
+  const [regenOpen, setRegenOpen] = useState(false);
+  const [regenNote, setRegenNote] = useState("");
 
-  async function regenerate() {
-    if (
-      !confirm(
-        "Gerar o personagem de novo? Você tem 1 nova geração grátis e o personagem atual será substituído (as imagens já feitas continuam).",
-      )
-    )
-      return;
+  async function regenerate(e: React.FormEvent) {
+    e.preventDefault();
     setRegenerating(true);
     const res = await fetch(`/api/orders/${order.id}/regenerate`, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note: regenNote.trim() }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) toast.error(data.error ?? "Não foi possível gerar de novo.");
-    else toast.success("Nova geração iniciada!");
+    else {
+      toast.success("Nova geração iniciada!");
+      setRegenOpen(false);
+      setRegenNote("");
+    }
     await onChange();
     setRegenerating(false);
   }
@@ -133,9 +138,20 @@ export function ResultsPanel({
           <figure className="space-y-3">
             <ImageCard
               image={sheet}
+              cutout={order.results.sheet_cutout}
               alt="Ficha do personagem"
               label="Personagem"
               filename="personagem.png"
+              extra={
+                !order.results.sheet_cutout && order.is_owner ? (
+                  <SheetPngButton
+                    orderId={order.id}
+                    state={order.results.sheet_cutout_state}
+                    disabled={order.status === "processing"}
+                    onChange={onChange}
+                  />
+                ) : null
+              }
             />
           </figure>
           {poses.length > 0 && (
@@ -155,24 +171,64 @@ export function ResultsPanel({
         </CardContent>
         {order.can_regenerate && order.is_owner && (
           <CardContent>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-sm text-muted-foreground">
-              <span>
-                Não ficou parecido? Você tem 1 nova geração grátis do
-                personagem.
-              </span>
-              <Button
-                variant="outline"
-                onClick={regenerate}
-                disabled={regenerating}
-              >
-                {regenerating ? (
-                  <Loader2 className="animate-spin" data-icon="inline-start" />
-                ) : (
+            {!regenOpen ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-sm text-muted-foreground">
+                <span>
+                  Não ficou parecido? Você tem 1 nova geração grátis do
+                  personagem.
+                </span>
+                <Button variant="outline" onClick={() => setRegenOpen(true)}>
                   <RotateCcw data-icon="inline-start" />
-                )}
-                Gerar de novo
-              </Button>
-            </div>
+                  Gerar de novo
+                </Button>
+              </div>
+            ) : (
+              <form onSubmit={regenerate} className="space-y-3 border-t pt-4">
+                <Label htmlFor="regen-note">
+                  O que você quer de diferente?{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (opcional)
+                  </span>
+                </Label>
+                <textarea
+                  id="regen-note"
+                  value={regenNote}
+                  onChange={(e) =>
+                    setRegenNote(e.target.value.slice(0, REGEN_NOTE_MAX_CHARS))
+                  }
+                  placeholder="Ex.: cabelo mais curto e mais escuro, sem barba, rosto mais fino"
+                  rows={2}
+                  autoFocus
+                  disabled={regenerating}
+                  className={textareaCls}
+                />
+                <p className="text-xs text-muted-foreground">
+                  É a sua nova geração grátis: o personagem atual será
+                  substituído (as imagens já feitas continuam).
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="submit" disabled={regenerating}>
+                    {regenerating ? (
+                      <Loader2
+                        className="animate-spin"
+                        data-icon="inline-start"
+                      />
+                    ) : (
+                      <RotateCcw data-icon="inline-start" />
+                    )}
+                    Gerar de novo
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={regenerating}
+                    onClick={() => setRegenOpen(false)}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              </form>
+            )}
           </CardContent>
         )}
       </Card>
@@ -608,9 +664,69 @@ function CustomPoseCard({ pose }: { pose: CustomPose }) {
   );
 }
 
+/**
+ * "Personagem PNG" da ficha: o PNG sem cenário só é gerado quando o cliente pede (1 geração, ~1 minuto).
+ * Enquanto gera, a página consulta sozinha (order-view) e o botão vira o de baixar quando fica pronto.
+ */
+function SheetPngButton({
+  orderId,
+  state,
+  disabled,
+  onChange,
+}: {
+  orderId: string;
+  state: "processing" | "failed" | null;
+  disabled: boolean;
+  onChange: () => Promise<unknown>;
+}) {
+  const [asking, setAsking] = useState(false);
+  const working = asking || state === "processing";
+
+  async function ask() {
+    setAsking(true);
+    const res = await fetch(`/api/orders/${orderId}/sheet-png`, {
+      method: "POST",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok)
+      toast.error(data.error ?? "Não foi possível gerar o PNG do personagem.");
+    await onChange();
+    setAsking(false);
+  }
+
+  return (
+    <div className="space-y-1">
+      <Button
+        variant="secondary"
+        size="sm"
+        className="w-full rounded-none"
+        disabled={working || disabled}
+        onClick={ask}
+      >
+        {working ? (
+          <Loader2 className="animate-spin" data-icon="inline-start" />
+        ) : (
+          <UserRound data-icon="inline-start" />
+        )}
+        {working
+          ? "Tirando o cenário… (~1 min)"
+          : state === "failed"
+            ? "Tentar de novo: personagem PNG"
+            : "Personagem PNG (sem cenário)"}
+      </Button>
+      {state === "failed" && !working && (
+        <p className="px-2 pb-1 text-xs text-destructive">
+          Não deu certo desta vez. Tente de novo.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ImageCard({
   image,
   cutout,
+  extra,
   alt,
   label,
   filename,
@@ -619,6 +735,8 @@ function ImageCard({
   image: ImageLink;
   /** Personagem recortado (PNG transparente), quando a imagem tem. */
   cutout?: ImageLink | null;
+  /** Conteúdo no lugar do botão do recorte (ex.: pedir o PNG da ficha). */
+  extra?: React.ReactNode;
   alt: string;
   label: string;
   filename: string;
@@ -674,6 +792,7 @@ function ImageCard({
           <span className="hidden sm:inline">Só o personagem (PNG)</span>
         </Button>
       )}
+      {!cutout && extra}
     </div>
   );
 }

@@ -47,7 +47,13 @@ export type PublicOrder = {
   failure_reason: string | null;
   can_regenerate: boolean;
   is_regenerating: boolean;
-  results: { sheet: ImageLink; poses: (ImageLink & { pose: Pose })[] } | null;
+  results: {
+    sheet: ImageLink;
+    /** A ficha sem o cenário (PNG transparente), quando já foi gerada; e o andamento, quando foi pedida. */
+    sheet_cutout: ImageLink | null;
+    sheet_cutout_state: "processing" | "failed" | null;
+    poses: (ImageLink & { pose: Pose })[];
+  } | null;
   custom_poses: CustomPose[];
   credits_balance: number;
   partners: { id: string; name: string | null; sheet_url: string }[];

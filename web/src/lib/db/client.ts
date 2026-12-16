@@ -101,6 +101,8 @@ create table if not exists ${name} (
   email text not null,
   name text,
   deleted_at text,
+  sheet_cutout_attempt integer,
+  regen_note text,
   granted_by text,
   status text not null check (status in ('pending','paid','processing','completed','failed','refunded')),
   package text not null check (package in ('basic','complete','credits')),
@@ -201,6 +203,12 @@ async function migrate(client: Db) {
   if (orderCols.size > 0 && !orderCols.has("name")) await client.exec("alter table orders add column name text");
   // pedido pendente que o cliente apagou (some da lista; um pagamento aprovado depois traz de volta)
   if (orderCols.size > 0 && !orderCols.has("deleted_at")) await client.exec("alter table orders add column deleted_at text");
+  // versão da ficha (result_attempt) que já tem o personagem recortado em PNG
+  // "Gerar de novo": o que o cliente pediu de diferente (vale para a geração em andamento)
+  if (orderCols.size > 0 && !orderCols.has("regen_note")) await client.exec("alter table orders add column regen_note text");
+  if (orderCols.size > 0 && !orderCols.has("sheet_cutout_attempt")) {
+    await client.exec("alter table orders add column sheet_cutout_attempt integer");
+  }
 
   const cols = await columns(client, "orders");
   if (cols.size === 0 || cols.has("kind")) return; // banco novo ou já migrado
