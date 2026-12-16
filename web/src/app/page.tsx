@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { ADMIN_PACKAGE_PRICE_CENTS, IMAGES_PER_PACKAGE, PACKAGE_INFO, PACKAGE_PRICE_CENTS, formatBRL } from "@/lib/catalog";
 import { getUser } from "@/lib/auth";
-import { LowPolyFigure } from "@/components/lowpoly-figure";
 
 
 const STEPS = [
@@ -64,10 +63,16 @@ export default async function Home() {
             {adminNote} · personagem pronto em ~1 minuto
           </p>
         </div>
-        <div className="grid grid-cols-3 gap-3">
-          {(["a", "b", "c"] as const).map((v) => (
-            <div key={v} className="flex flex-col items-center gap-2 rounded-xl border bg-card p-3">
-              <LowPolyFigure variant={v} className="h-44 w-full" />
+        {/* personagens de verdade gerados pelo site (PNG transparente) */}
+        <div className="grid grid-cols-3 items-end gap-3">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="flex h-72 items-end justify-center rounded-xl border bg-card p-3 md:h-96">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={`/exemplos/personagem-${n}.png`}
+                alt="Exemplo de personagem de PS2 criado pelo Retro Avatar"
+                className="h-full w-full object-contain object-bottom"
+              />
             </div>
           ))}
         </div>
