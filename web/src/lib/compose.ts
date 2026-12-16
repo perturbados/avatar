@@ -71,21 +71,33 @@ function rng(seed: number) {
 }
 
 /**
- * Cola o personagem sobre o fundo: centralizado, ocupando ~86% da altura e apoiado perto da base.
+ * O personagem veio cortado (da cintura/peito pra cima, close)? Nesse caso o corpo encosta na borda de
+ * baixo do recorte, em vez de terminar nos pés com espaço transparente embaixo.
+ */
+function isCroppedAtBottom(img: PNG, box: Box) {
+  return box.y + box.h >= img.height - Math.max(2, Math.round(img.height * 0.004));
+}
+
+/**
+ * Cola o personagem sobre o fundo, centralizado. Corpo inteiro: ~86% da altura, apoiado perto da base.
+ * Enquadramento fechado (cortado embaixo): maior, encostado na borda de baixo, como num retrato.
  * Devolve o PNG final no tamanho do fundo.
  */
 export function composeOnBackground(background: Buffer, character: Buffer): Buffer {
   const bg = PNG.sync.read(background);
   const ch = PNG.sync.read(character);
   const box = visibleBox(ch);
+  const cropped = isCroppedAtBottom(ch, box);
 
   const W = bg.width;
   const H = bg.height;
-  const scale = Math.min((H * 0.86) / box.h, (W * 0.9) / box.w);
+  const scale = cropped
+    ? Math.min((H * 0.9) / box.h, (W * 0.95) / box.w)
+    : Math.min((H * 0.86) / box.h, (W * 0.9) / box.w);
   const dw = Math.round(box.w * scale);
   const dh = Math.round(box.h * scale);
   const ox = Math.round((W - dw) / 2);
-  const oy = Math.max(0, Math.round(H - H * 0.04 - dh));
+  const oy = cropped ? H - dh : Math.max(0, Math.round(H - H * 0.04 - dh));
 
   const px = new Float64Array(4);
   const noise = rng(dw * 7919 + dh);

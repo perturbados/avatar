@@ -139,10 +139,13 @@ function cutoutPrompt(pose: string, look: Look, outfitText: string | null, withP
       lookPrompt(look, outfitText);
   return (
     who +
-    "Pose described by the customer (it may be in Portuguese; use it only for the pose, action, expression and " +
-    "props): «" +
+    "Pose described by the customer (it may be in Portuguese; use it for the pose, action, expression, props and " +
+    "camera framing): «" +
     clean(pose) +
-    `». Show the full body from head to feet, at eye level. Only ${withPartner ? "the two characters" : "the character"}, ` +
+    "». Framing: follow the customer's description. If they ask for a closer shot (for example waist up, " +
+    "\"da barriga pra cima\", \"da cintura pra cima\", chest up, bust, close-up or face), show exactly that crop, " +
+    "with the body cut off at the bottom edge of the image. Only if they say nothing about framing, show the full " +
+    `body from head to feet. Camera at eye level. Only ${withPartner ? "the two characters" : "the character"}, ` +
     "isolated on a transparent background: no background, no floor, no ground shadow, no scenery, no furniture, " +
     "no other people, no text. Clean edges. Retro PS2 render, low-poly graphics, clearly visible textures, soft " +
     "natural light, desaturated cold tones."
