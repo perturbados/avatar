@@ -149,6 +149,8 @@ create table if not exists pose_requests (
   background text,
   look text not null default 'current',
   outfit_text text,
+  partner_order_id text,
+  partner_sheet_attempt integer,
   status text not null check (status in ('processing','completed','failed')),
   sheet_attempt integer not null,
   worker_id text,
@@ -186,6 +188,8 @@ async function migrate(client: Db) {
     ["background", "text"],
     ["look", "text not null default 'current'"],
     ["outfit_text", "text"],
+    ["partner_order_id", "text"],
+    ["partner_sheet_attempt", "integer"],
   ];
   for (const [col, ddl] of added) {
     if (poseCols.size > 0 && !poseCols.has(col)) await client.exec(`alter table pose_requests add column ${col} ${ddl}`);

@@ -282,7 +282,20 @@ function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-export type ImageInput = { prompt: string; background?: string; look?: Look; outfitText?: string; aspect?: Aspect };
+export type ImageInput = {
+  prompt: string;
+  background?: string;
+  look?: Look;
+  outfitText?: string;
+  aspect?: Aspect;
+  /** Outro personagem do mesmo cliente para aparecer junto (gasta o crédito deste pedido). */
+  partnerOrderId?: string;
+};
+
+/** Personagem do cliente que pode entrar numa imagem de outro: pago, pronto e com a ficha guardada. */
+function usableCharacter(o: Order | null | undefined, userId: string): o is Order & { result_attempt: number } {
+  return !!o && o.kind === "character" && o.user_id === userId && !!o.result_attempt && !!o.outputs?.sheet;
+}
 
 const tidyText = (t: string | undefined) => (t ?? "").replace(/\s+/g, " ").trim();
 
@@ -305,6 +318,12 @@ export async function requestCustomPose(order: Order, user: SessionUser, input: 
   if (outfitText !== null) {
     if (outfitText.length < 3) throw new UserError("Descreva a roupa ou escolha uma das opções.");
     if (outfitText.length > OUTFIT_TEXT_MAX_CHARS) throw new UserError(`Use no máximo ${OUTFIT_TEXT_MAX_CHARS} caracteres na roupa.`);
+  }
+  let partner: { orderId: string; sheetAttempt: number } | null = null;
+  if (input.partnerOrderId) {
+    const p = input.partnerOrderId === order.id ? null : await repo.getOrder(input.partnerOrderId);
+    if (!usableCharacter(p, user.id)) throw new UserError("Esse personagem não pode entrar na imagem.");
+    partner = { orderId: p.id, sheetAttempt: p.result_attempt };
   }
   const all = [prompt, background, outfitText].filter(Boolean).join("\n");
   const [flagged, outfitOk] = await Promise.all([isTextFlagged(all), outfitText ? isOutfitText(outfitText) : true]);
@@ -331,6 +350,8 @@ export async function requestCustomPose(order: Order, user: SessionUser, input: 
       background,
       look,
       outfit_text: outfitText,
+      partner_order_id: partner?.orderId ?? null,
+      partner_sheet_attempt: partner?.sheetAttempt ?? null,
       sheet_attempt: order.result_attempt!,
       worker_id: WORKER_ID,
     });
@@ -338,7 +359,7 @@ export async function requestCustomPose(order: Order, user: SessionUser, input: 
   });
 
   startCustomPose(
-    { orderId: order.id, requestId: id, sheetAttempt: order.result_attempt, prompt, background, look, outfitText, aspect },
+    { orderId: order.id, requestId: id, sheetAttempt: order.result_attempt, prompt, background, look, outfitText, aspect, partner },
     {
       async completed() {
         await repo.completePoseRequest(id);
@@ -383,6 +404,7 @@ export type PublicOrder = {
     background: string | null;
     look: Look;
     outfit_text: string | null;
+    partner_order_id: string | null;
     status: repo.PoseRequest["status"];
     failure_reason: string | null;
     image: ImageLink | null;
@@ -391,6 +413,8 @@ export type PublicOrder = {
     created_at: string;
   }[];
   credits_balance: number;
+  /** Outros personagens do cliente que podem aparecer junto numa imagem deste (só para o dono). */
+  partners: { id: string; sheet_url: string }[];
   pose_pack: { size: number; price_cents: number };
   mock_payment: boolean;
   free_grant: boolean;
@@ -437,6 +461,7 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
         background: r.background,
         look: r.look ?? "current",
         outfit_text: r.outfit_text,
+        partner_order_id: r.partner_order_id ?? null,
         status: r.status,
         failure_reason: r.failure_reason,
         image: r.status === "completed" ? await link(keys.custom(order.id, r.id), `imagem-${r.id.slice(0, 8)}.png`) : null,
@@ -448,6 +473,14 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
       })),
     );
     balance = await repo.creditBalance(order.id);
+  }
+
+  let partners: PublicOrder["partners"] = [];
+  if (order.kind === "character" && opts.details && viewer?.id === order.user_id) {
+    const mine = (await repo.listByUser(order.user_id)).filter((o) => o.id !== order.id && usableCharacter(o, order.user_id));
+    partners = await Promise.all(
+      mine.map(async (o) => ({ id: o.id, sheet_url: await st.presignGet(keys.sheet(o.id, o.result_attempt!), ttl) })),
+    );
   }
 
   return {
@@ -476,6 +509,7 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
     results,
     custom_poses: custom,
     credits_balance: balance,
+    partners,
     pose_pack: {
       size: env().POSE_PACK_SIZE,
       // só exibição: o preço cobrado é recalculado em createCreditsOrder

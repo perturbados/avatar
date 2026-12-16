@@ -10,6 +10,7 @@ const body = z.object({
   look: z.enum(LOOKS).default("current"),
   outfit_text: z.string().max(OUTFIT_TEXT_MAX_CHARS * 2).optional(),
   aspect: z.enum(ASPECTS).default("portrait"),
+  partner_order_id: z.string().uuid().optional(),
 });
 
 /** Gera uma imagem do pacote: pose, fundo, roupa e formato (gasta 1 crédito; falha devolve o crédito). */
@@ -29,6 +30,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/orders/[id]/pos
       look: d.look,
       outfitText: d.outfit_text,
       aspect: d.aspect,
+      partnerOrderId: d.partner_order_id,
     });
     return json({ id: requestId }, 201);
   } catch (err) {

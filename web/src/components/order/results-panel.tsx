@@ -36,6 +36,7 @@ import {
   type Aspect,
   type Look,
 } from "@/lib/catalog";
+import { cn } from "@/lib/utils";
 import type { CustomPose, ImageLink, PublicOrder } from "./types";
 
 async function share(url: string, filename: string) {
@@ -138,6 +139,7 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
   const [look, setLook] = useState<Look>("current");
   const [outfitText, setOutfitText] = useState("");
   const [aspect, setAspect] = useState<Aspect>("portrait");
+  const [partner, setPartner] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [buying, setBuying] = useState(false);
   const busy = order.status === "processing";
@@ -153,7 +155,14 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
     const res = await fetch(`/api/orders/${order.id}/poses`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt, background, look, outfit_text: look === "custom" ? outfitText : undefined, aspect }),
+      body: JSON.stringify({
+        prompt,
+        background,
+        look,
+        outfit_text: look === "custom" ? outfitText : undefined,
+        aspect,
+        partner_order_id: partner ?? undefined,
+      }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) toast.error(data.error ?? "Não foi possível gerar a imagem.");
@@ -190,6 +199,34 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
       <CardContent className="space-y-6">
         {order.is_owner && (
           <form onSubmit={create} className="space-y-5">
+            {order.partners.length > 0 && (
+              <div className="space-y-2">
+                <Label id="who-label">Quem aparece</Label>
+                <div role="radiogroup" aria-labelledby="who-label" className="flex flex-wrap items-stretch gap-2">
+                  <WhoOption checked={partner === null} disabled={off} onClick={() => setPartner(null)} label="Só este personagem">
+                    {order.results && <Thumb src={order.results.sheet.url} />}
+                  </WhoOption>
+                  {order.partners.map((p, i) => (
+                    <WhoOption
+                      key={p.id}
+                      checked={partner === p.id}
+                      disabled={off}
+                      onClick={() => setPartner(p.id)}
+                      label={`Junto com o personagem ${i + 1}`}
+                    >
+                      {order.results && <Thumb src={order.results.sheet.url} />}
+                      <span className="self-center text-muted-foreground">+</span>
+                      <Thumb src={p.sheet_url} />
+                    </WhoOption>
+                  ))}
+                </div>
+                {partner && (
+                  <p className="text-xs text-muted-foreground">
+                    Os dois saem juntos na mesma imagem. Descreva a pose dos dois (ex.: &quot;os dois de costas um para o outro&quot;).
+                  </p>
+                )}
+              </div>
+            )}
             <div className="space-y-2">
               <Label htmlFor="pose-text">Pose</Label>
               <textarea
@@ -305,6 +342,43 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
   );
 }
 
+function WhoOption({
+  checked,
+  disabled,
+  onClick,
+  label,
+  children,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  onClick: () => void;
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={checked}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "flex gap-1 rounded-lg border bg-card p-1.5 transition-colors hover:border-primary/60 disabled:cursor-not-allowed disabled:opacity-50",
+        checked && "border-primary ring-1 ring-primary",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Thumb({ src }: { src: string }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt="" className="h-16 w-11 rounded object-cover" />;
+}
+
 const ASPECT_ICON: Record<Aspect, typeof Square> = {
   portrait: RectangleVertical,
   square: Square,
@@ -313,7 +387,7 @@ const ASPECT_ICON: Record<Aspect, typeof Square> = {
 
 function CustomPoseCard({ pose }: { pose: CustomPose }) {
   const ratio = ASPECT_INFO[pose.aspect ?? "portrait"].ratio;
-  const label = pose.background ? `${pose.prompt} · ${pose.background}` : pose.prompt;
+  const label = [pose.partner_order_id ? "a dois" : null, pose.prompt, pose.background].filter(Boolean).join(" · ");
   if (pose.status === "completed" && pose.image) {
     return (
       <ImageCard

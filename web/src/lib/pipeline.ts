@@ -2,7 +2,7 @@ import "server-only";
 import crypto from "node:crypto";
 import { env } from "@/lib/env";
 import { STAGE_LABEL, type Aspect, type Look, type Outfit, type Pose, type Stage } from "@/lib/catalog";
-import { composeOnBackground, tidyCutout } from "@/lib/compose";
+import { composeOnBackground, sideBySide, tidyCutout } from "@/lib/compose";
 import type { Order, Outputs } from "@/lib/db/orders";
 import { GenerationError, generateBackground, generateCharacterCutout, generatePose, generateSheet } from "@/lib/generator";
 import { renderMockPng } from "@/lib/mock-assets";
@@ -142,6 +142,8 @@ export type ImageRequest = {
   look: Look;
   outfitText: string | null;
   aspect: Aspect;
+  /** Outro personagem do cliente que aparece junto. */
+  partner?: { orderId: string; sheetAttempt: number } | null;
 };
 
 const ASPECT_MOCK: Record<Aspect, [number, number]> = { portrait: [384, 576], square: [480, 480], landscape: [576, 384] };
@@ -157,16 +159,22 @@ export function startCustomPose(input: ImageRequest, hooks: PoseHooks) {
     const st = await storage();
     const sheet = await st.get(keys.sheet(input.orderId, input.sheetAttempt));
     if (!sheet) throw new GenerationError("internal", "ficha do personagem não encontrada");
+    let partnerSheet: Buffer | undefined;
+    if (input.partner) {
+      partnerSheet = (await st.get(keys.sheet(input.partner.orderId, input.partner.sheetAttempt))) ?? undefined;
+      if (!partnerSheet) throw new GenerationError("internal", "ficha do segundo personagem não encontrada");
+    }
     const place = input.background.trim() || `a calm everyday place that fits this pose: ${input.prompt}`;
     let cutout: Buffer;
     let background: Buffer;
     if (mock()) {
       await mockDelay();
       cutout = renderMockPng("custom", { background: false });
+      if (partnerSheet) cutout = sideBySide(cutout, renderMockPng("sheet", { background: false }));
       background = renderMockPng("custom", { figure: false, size: ASPECT_MOCK[input.aspect] });
     } else {
       [cutout, background] = await Promise.all([
-        limited(() => generateCharacterCutout(sheet, input.prompt, input.look, input.outfitText)),
+        limited(() => generateCharacterCutout(sheet, input.prompt, input.look, input.outfitText, partnerSheet)),
         limited(() => generateBackground(place, input.aspect)),
       ]);
     }

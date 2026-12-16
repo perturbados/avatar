@@ -9,6 +9,7 @@ export type CustomPose = {
   background: string | null;
   look: Look;
   outfit_text: string | null;
+  partner_order_id: string | null;
   status: "processing" | "completed" | "failed";
   failure_reason: string | null;
   image: ImageLink | null;
@@ -47,6 +48,7 @@ export type PublicOrder = {
   results: { sheet: ImageLink; poses: (ImageLink & { pose: Pose })[] } | null;
   custom_poses: CustomPose[];
   credits_balance: number;
+  partners: { id: string; sheet_url: string }[];
   pose_pack: { size: number; price_cents: number };
   mock_payment: boolean;
   free_grant: boolean;

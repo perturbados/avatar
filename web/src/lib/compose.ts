@@ -134,3 +134,14 @@ export function tidyCutout(character: Buffer): Buffer {
   }
   return PNG.sync.write(out, { colorType: 6 });
 }
+
+/** Só para o modo simulado: junta dois recortes lado a lado, como se fossem gerados juntos. */
+export function sideBySide(left: Buffer, right: Buffer): Buffer {
+  const a = PNG.sync.read(left);
+  const b = PNG.sync.read(right);
+  const out = new PNG({ width: a.width + b.width, height: Math.max(a.height, b.height) });
+  out.data.fill(0);
+  PNG.bitblt(a, out, 0, 0, a.width, a.height, 0, out.height - a.height);
+  PNG.bitblt(b, out, 0, 0, b.width, b.height, a.width, out.height - b.height);
+  return PNG.sync.write(out, { colorType: 6 });
+}

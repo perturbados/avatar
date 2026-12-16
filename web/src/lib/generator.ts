@@ -125,18 +125,27 @@ function lookPrompt(look: Look, outfitText: string | null) {
   return `Change ONLY the clothes and shoes to ${what}, in the same low-poly style with painted texture details; keep the face, hair, glasses and jewelry. `;
 }
 
-/** Ficha → só o personagem, na pose pedida, com fundo transparente (vai ser colado no fundo). */
-function cutoutPrompt(pose: string, look: Look, outfitText: string | null) {
+/** Ficha → só o personagem (ou os dois), na pose pedida, com fundo transparente (vai ser colado no fundo). */
+function cutoutPrompt(pose: string, look: Look, outfitText: string | null, withPartner: boolean) {
+  const who = withPartner
+    ? "TWO PS2-era low-poly characters together in the same image: the character from the FIRST image and the " +
+      "character from the SECOND image. Each one keeps their own identical model, face, hair, clothes and " +
+      "proportions, with the same very low-poly blocky body and face; do not mix their features. " +
+      (look === "current"
+        ? "Both keep exactly their clothes. "
+        : `For the character from the first image only: ${lookPrompt(look, outfitText)}The second character keeps their own clothes. `)
+    : "The SAME PS2-era low-poly character from the image, with the identical model, face, hair and proportions, " +
+      "the same very low-poly blocky body and face. " +
+      lookPrompt(look, outfitText);
   return (
-    "The SAME PS2-era low-poly character from the image, with the identical model, face, hair and proportions, " +
-    "the same very low-poly blocky body and face. " +
-    lookPrompt(look, outfitText) +
+    who +
     "Pose described by the customer (it may be in Portuguese; use it only for the pose, action, expression and " +
-    "props the character holds): «" +
+    "props): «" +
     clean(pose) +
-    "». Show the full body from head to feet, at eye level. Only the character, isolated on a transparent " +
-    "background: no background, no floor, no ground shadow, no scenery, no furniture, no text. Clean edges. " +
-    "Retro PS2 render, low-poly graphics, clearly visible textures, soft natural light, desaturated cold tones."
+    `». Show the full body from head to feet, at eye level. Only ${withPartner ? "the two characters" : "the character"}, ` +
+    "isolated on a transparent background: no background, no floor, no ground shadow, no scenery, no furniture, " +
+    "no other people, no text. Clean edges. Retro PS2 render, low-poly graphics, clearly visible textures, soft " +
+    "natural light, desaturated cold tones."
   );
 }
 
@@ -269,13 +278,14 @@ export function generatePose(sheet: Buffer, pose: Pose) {
   return imageCall({ images: [{ data: sheet, mime: "image/png", name: "ficha.png" }], prompt: scenePrompt(SCENES[pose]) });
 }
 
-/** Ficha → personagem na pose pedida, com fundo transparente (PNG RGBA). */
-export function generateCharacterCutout(sheet: Buffer, pose: string, look: Look, outfitText: string | null) {
-  return imageCall({
-    images: [{ data: sheet, mime: "image/png", name: "ficha.png" }],
-    prompt: cutoutPrompt(pose, look, outfitText),
-    transparent: true,
-  });
+/**
+ * Ficha → personagem na pose pedida, com fundo transparente (PNG RGBA). Com `partnerSheet`, os dois
+ * personagens saem juntos numa geração só (cada ficha vai como uma imagem de referência).
+ */
+export function generateCharacterCutout(sheet: Buffer, pose: string, look: Look, outfitText: string | null, partnerSheet?: Buffer) {
+  const images: ImageInput[] = [{ data: sheet, mime: "image/png", name: "ficha.png" }];
+  if (partnerSheet) images.push({ data: partnerSheet, mime: "image/png", name: "ficha-2.png" });
+  return imageCall({ images, prompt: cutoutPrompt(pose, look, outfitText, !!partnerSheet), transparent: true });
 }
 
 /** Fundo da imagem, gerado à parte do personagem, já no formato escolhido. */
