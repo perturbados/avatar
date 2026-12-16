@@ -1,7 +1,7 @@
 import "server-only";
 import crypto from "node:crypto";
 import { env } from "@/lib/env";
-import { STAGE_LABEL, type Outfit, type Pose, type Stage } from "@/lib/catalog";
+import { STAGE_LABEL, type Aspect, type Outfit, type Pose, type Stage } from "@/lib/catalog";
 import type { Order, Outputs } from "@/lib/db/orders";
 import { GenerationError, generateCustomPose, generatePose, generateSheet } from "@/lib/generator";
 import { renderMockPng } from "@/lib/mock-assets";
@@ -129,7 +129,10 @@ export type PoseHooks = {
   failed(reason: GenerationError["reason"], error: string): Promise<void>;
 };
 
-export function startCustomPose(input: { orderId: string; requestId: string; sheetAttempt: number; prompt: string }, hooks: PoseHooks) {
+export function startCustomPose(
+  input: { orderId: string; requestId: string; sheetAttempt: number; prompt: string; aspect: Aspect },
+  hooks: PoseHooks,
+) {
   if (running.has(input.requestId)) return;
   running.add(input.requestId);
   void (async () => {
@@ -141,7 +144,7 @@ export function startCustomPose(input: { orderId: string; requestId: string; she
       await mockDelay();
       png = renderMockPng("custom");
     } else {
-      png = await limited(() => generateCustomPose(sheet, input.prompt));
+      png = await limited(() => generateCustomPose(sheet, input.prompt, input.aspect));
     }
     await st.put(keys.custom(input.orderId, input.requestId), png, "image/png");
     await hooks.completed();

@@ -1,4 +1,4 @@
-import { getUser, loginUrl } from "@/lib/auth";
+import { getUser, isOwner, loginUrl } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { json } from "@/lib/http";
 
@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   }
   return json({
     authenticated: !!user,
-    user,
+    user: user ? { ...user, is_owner: isOwner(user) } : null,
     login_url: loginUrl(safeBack),
     logout_url: `${env().AUTH_BASE_URL}/api/v1/auth/logout`,
   });

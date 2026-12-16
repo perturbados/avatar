@@ -3,11 +3,22 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Download, Loader2, RotateCcw, Share2, ShoppingCart, Sparkles } from "lucide-react";
+import {
+  AlertTriangle,
+  Download,
+  Loader2,
+  RectangleHorizontal,
+  RectangleVertical,
+  RotateCcw,
+  Share2,
+  ShoppingCart,
+  Sparkles,
+  Square,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CUSTOM_POSE_MAX_CHARS, POSE_LABEL, formatBRL } from "@/lib/catalog";
+import { ASPECTS, ASPECT_INFO, CUSTOM_POSE_MAX_CHARS, POSE_LABEL, formatBRL, type Aspect } from "@/lib/catalog";
 import type { CustomPose, ImageLink, PublicOrder } from "./types";
 
 async function share(url: string, filename: string) {
@@ -94,6 +105,7 @@ export function ResultsPanel({ order, onChange }: { order: PublicOrder; onChange
 function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => Promise<unknown> }) {
   const router = useRouter();
   const [prompt, setPrompt] = useState("");
+  const [aspect, setAspect] = useState<Aspect>("portrait");
   const [sending, setSending] = useState(false);
   const [buying, setBuying] = useState(false);
   const busy = order.status === "processing";
@@ -106,7 +118,7 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
     const res = await fetch(`/api/orders/${order.id}/poses`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify({ prompt, aspect }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) toast.error(data.error ?? "Não foi possível gerar a pose.");
@@ -151,6 +163,26 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
               disabled={!canCreate || sending}
               className="w-full min-w-0 resize-none rounded-lg border border-input bg-transparent px-3 py-2 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30"
             />
+            <div role="radiogroup" aria-label="Formato da imagem" className="flex flex-wrap gap-2">
+              {ASPECTS.map((a) => {
+                const Icon = ASPECT_ICON[a];
+                return (
+                  <Button
+                    key={a}
+                    type="button"
+                    role="radio"
+                    aria-checked={aspect === a}
+                    size="sm"
+                    variant={aspect === a ? "default" : "outline"}
+                    disabled={!canCreate || sending}
+                    onClick={() => setAspect(a)}
+                  >
+                    <Icon data-icon="inline-start" />
+                    {ASPECT_INFO[a].label}
+                  </Button>
+                );
+              })}
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-sm text-muted-foreground">
                 <Badge variant={order.credits_balance > 0 ? "default" : "secondary"} className="mr-2">
@@ -191,12 +223,21 @@ function CustomPoses({ order, onChange }: { order: PublicOrder; onChange: () => 
   );
 }
 
+const ASPECT_ICON: Record<Aspect, typeof Square> = {
+  portrait: RectangleVertical,
+  square: Square,
+  landscape: RectangleHorizontal,
+};
+
 function CustomPoseCard({ pose }: { pose: CustomPose }) {
+  const ratio = ASPECT_INFO[pose.aspect ?? "portrait"].ratio;
   if (pose.status === "completed" && pose.image) {
-    return <ImageCard image={pose.image} alt={pose.prompt} label={pose.prompt} filename={`pose-${pose.id.slice(0, 8)}.png`} />;
+    return (
+      <ImageCard image={pose.image} alt={pose.prompt} label={pose.prompt} filename={`pose-${pose.id.slice(0, 8)}.png`} ratio={ratio} />
+    );
   }
   return (
-    <div className="flex aspect-[2/3] flex-col items-center justify-center gap-3 rounded-lg border bg-muted/30 p-4 text-center">
+    <div style={{ aspectRatio: ratio }} className="flex flex-col items-center justify-center gap-3 rounded-lg border bg-muted/30 p-4 text-center">
       {pose.status === "processing" ? (
         <Loader2 className="size-6 animate-spin text-primary" />
       ) : (
@@ -214,12 +255,24 @@ function CustomPoseCard({ pose }: { pose: CustomPose }) {
   );
 }
 
-function ImageCard({ image, alt, label, filename }: { image: ImageLink; alt: string; label: string; filename: string }) {
+function ImageCard({
+  image,
+  alt,
+  label,
+  filename,
+  ratio = "2/3",
+}: {
+  image: ImageLink;
+  alt: string;
+  label: string;
+  filename: string;
+  ratio?: string;
+}) {
   return (
     <div className="overflow-hidden rounded-lg border bg-muted/30">
       <a href={image.url} target="_blank" rel="noreferrer">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={image.url} alt={alt} loading="lazy" className="aspect-[2/3] w-full object-cover" />
+        <img src={image.url} alt={alt} loading="lazy" style={{ aspectRatio: ratio }} className="w-full object-cover" />
       </a>
       <div className="flex items-center justify-between gap-1 p-2">
         <span className="truncate text-xs" title={label}>

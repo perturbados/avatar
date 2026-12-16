@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "./client";
-import type { OrderKind, OrderStatus, Outfit, PackageId, Pose, Stage } from "@/lib/catalog";
+import type { Aspect, OrderKind, OrderStatus, Outfit, PackageId, Pose, Stage } from "@/lib/catalog";
 
 /** Arquivos gerados por uma tentativa: a ficha do personagem e as poses do pacote. */
 export type Outputs = { sheet: boolean; poses: Pose[] };
@@ -62,6 +62,7 @@ export interface PoseRequest {
   order_id: string;
   user_id: string;
   prompt: string;
+  aspect: Aspect;
   status: "processing" | "completed" | "failed";
   /** Tentativa cuja ficha foi usada como referência. */
   sheet_attempt: number;
@@ -314,15 +315,16 @@ export async function createPoseRequest(input: {
   order_id: string;
   user_id: string;
   prompt: string;
+  aspect: Aspect;
   sheet_attempt: number;
   worker_id: string;
 }) {
   const d = await db();
   const t = now();
   await d.run(
-    `insert into pose_requests (id, order_id, user_id, prompt, status, sheet_attempt, worker_id, created_at, updated_at)
-     values (?, ?, ?, ?, 'processing', ?, ?, ?, ?)`,
-    [input.id, input.order_id, input.user_id, input.prompt, input.sheet_attempt, input.worker_id, t, t],
+    `insert into pose_requests (id, order_id, user_id, prompt, aspect, status, sheet_attempt, worker_id, created_at, updated_at)
+     values (?, ?, ?, ?, ?, 'processing', ?, ?, ?, ?)`,
+    [input.id, input.order_id, input.user_id, input.prompt, input.aspect, input.sheet_attempt, input.worker_id, t, t],
   );
 }
 

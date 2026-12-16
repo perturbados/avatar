@@ -9,6 +9,8 @@ export type SessionUser = {
   role: "admin" | "perturbado" | "guest";
   is_admin: boolean;
   is_perturbado: boolean;
+  /** Dono do projeto (ADMIN_OWNER): pode gerar sem pagar. */
+  is_owner: boolean;
 };
 
 export type Session = {

@@ -20,12 +20,12 @@ const ACCEPT = ["image/jpeg", "image/png", "image/webp"];
 export function CreateOrderForm({
   initialPackage,
   prices: basePrices,
-  adminTestPrice,
+  adminPrices,
   maxMb,
 }: {
   initialPackage: PackageId;
   prices: Record<PackageId, number>;
-  adminTestPrice: number;
+  adminPrices: Record<PackageId, number>;
   maxMb: number;
 }) {
   const router = useRouter();
@@ -101,9 +101,9 @@ export function CreateOrderForm({
   }
 
   const isAdmin = session.user.is_admin;
+  const isOwner = session.user.is_owner;
   // Só exibição: o servidor decide o preço de verdade (e confere o admin em tempo real).
-  const prices: Record<PackageId, number> =
-    isAdmin && adminTestPrice > 0 ? { basic: adminTestPrice, complete: adminTestPrice } : basePrices;
+  const prices: Record<PackageId, number> = isAdmin ? adminPrices : basePrices;
 
   return (
     <form onSubmit={submit} className="space-y-8">
@@ -222,10 +222,14 @@ export function CreateOrderForm({
           <ShieldCheck />
           <AlertTitle>Você é admin dos Perturbados</AlertTitle>
           <AlertDescription>
-            <Label className="mt-2 flex items-center gap-2 font-normal text-foreground">
-              <Checkbox checked={free} onCheckedChange={(v) => setFree(v === true)} />
-              Gerar sem pagamento (fica registrado no seu nome e tem limite diário)
-            </Label>
+            {isOwner ? (
+              <Label className="mt-2 flex items-center gap-2 font-normal text-foreground">
+                <Checkbox checked={free} onCheckedChange={(v) => setFree(v === true)} />
+                Gerar sem pagamento (fica registrado no seu nome e tem limite diário)
+              </Label>
+            ) : (
+              "Os preços acima já estão com o valor de admin."
+            )}
           </AlertDescription>
         </Alert>
       )}

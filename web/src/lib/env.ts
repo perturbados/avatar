@@ -38,13 +38,17 @@ const schema = z.object({
   /** Só com AUTH_MODE=dev (proibido em produção): usuário simulado. */
   DEV_USER_ROLE: z.enum(["admin", "perturbado", "guest"]).default("guest"),
   DEV_USER_EMAIL: z.string().email().default("dev@perturbados.com.br"),
-  /** Teto diário de pedidos grátis por admin (protege a GPU se uma sessão de admin vazar). */
-  ADMIN_FREE_DAILY_LIMIT: z.coerce.number().int().min(0).default(20),
   /**
-   * Preço simbólico para admins testarem o pagamento real (centavos). 0 = admin paga o preço normal.
-   * Vale para qualquer pacote; o admin confirmado em tempo real no admin-perturbados.
+   * Dono do projeto: único admin que pode gerar sem pagar. E-mail ou ID do SSO; vários separados por vírgula.
+   * Vazio = ninguém gera de graça.
    */
-  ADMIN_TEST_PRICE_CENTS: z.coerce.number().int().min(0).default(500),
+  ADMIN_OWNER: z.string().default(""),
+  /** Teto diário de pedidos grátis do dono (protege o gasto com a OpenAI se a sessão dele vazar). */
+  ADMIN_FREE_DAILY_LIMIT: z.coerce.number().int().min(0).default(20),
+  /** Preços para admins (centavos); abaixo de R$ 2 vale R$ 2. O papel de admin é confirmado em tempo real no admin-perturbados. */
+  ADMIN_PRICE_BASIC_CENTS: z.coerce.number().int().default(200).transform((v) => Math.max(200, v)),
+  ADMIN_PRICE_COMPLETE_CENTS: z.coerce.number().int().default(500).transform((v) => Math.max(200, v)),
+  ADMIN_PRICE_POSE_PACK_CENTS: z.coerce.number().int().default(200).transform((v) => Math.max(200, v)),
 
   PAYMENT_PROVIDER: z.enum(["mock", "mercadopago"]).default("mock"),
   MP_ACCESS_TOKEN: z.string().optional(),

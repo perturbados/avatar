@@ -24,6 +24,22 @@ export type SessionUser = {
 
 type Claims = SessionUser & { sub: string };
 
+/** Dono do projeto (ADMIN_OWNER): o único admin que pode gerar sem pagar. */
+export function isOwner(user: SessionUser | null) {
+  if (!user?.is_admin) return false;
+  const owners = env()
+    .ADMIN_OWNER.split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return owners.includes(user.email.toLowerCase()) || owners.includes(user.id.toLowerCase());
+}
+
+/** Preços que um admin paga (só exibição no cliente; o servidor recalcula ao criar o pedido). */
+export function adminPrices() {
+  const e = env();
+  return { basic: e.ADMIN_PRICE_BASIC_CENTS, complete: e.ADMIN_PRICE_COMPLETE_CENTS, pose_pack: e.ADMIN_PRICE_POSE_PACK_CENTS };
+}
+
 const g = globalThis as unknown as { __retroJwks?: ReturnType<typeof createRemoteJWKSet> };
 function jwks() {
   g.__retroJwks ??= createRemoteJWKSet(new URL("/.well-known/jwks.json", env().AUTH_BASE_URL), {

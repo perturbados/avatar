@@ -4,6 +4,7 @@ import { env } from "@/lib/env";
 import {
   CUSTOM_POSE_MAX_CHARS,
   PACKAGE_INFO,
+  type Aspect,
   type OrderKind,
   type OrderStatus,
   type Outfit,
@@ -18,7 +19,7 @@ import { WORKER_ID, startCharacterJob, startCustomPose, type JobHooks } from "@/
 import { isTextFlagged } from "@/lib/generator";
 import { keys, storage } from "@/lib/storage";
 import { alertOps, emailOrderCompleted, emailOrderFailed } from "@/lib/notify";
-import { confirmAdminRealtime, type SessionUser } from "@/lib/auth";
+import { adminPrices, confirmAdminRealtime, isOwner, type SessionUser } from "@/lib/auth";
 
 /** Uma nova geração grátis por pedido concluído (reduz pedidos de reembolso). */
 export const FREE_REGENERATIONS = 1;
@@ -55,16 +56,17 @@ async function checkPendingLimit(user: SessionUser) {
   }
 }
 
-/** Admin pagando de verdade: preço simbólico para testar o Mercado Pago (papel confirmado em tempo real). */
-async function adminTestPrice(user: SessionUser) {
-  const price = env().ADMIN_TEST_PRICE_CENTS;
-  return price > 0 && user.is_admin && (await confirmAdminRealtime(user.id)) ? price : null;
+/** Preço de admin (mínimo R$ 2, papel confirmado em tempo real) ou null para cliente comum. */
+async function adminPrice(user: SessionUser, item: PackageId | "pose_pack") {
+  if (!user.is_admin || !(await confirmAdminRealtime(user.id))) return null;
+  return adminPrices()[item];
 }
 
 /**
  * Cria o pedido do personagem. Cliente comum: gera a cobrança e aguarda o pagamento.
- * Admin com `free`: a autorização é refeita aqui no servidor (JWT + introspect em tempo real
- * + teto diário) e o pedido vai direto para a geração, sem cobrança.
+ * Admin paga o preço de admin (mínimo R$ 2). Só o dono (ADMIN_OWNER) pode pedir `free`: a autorização é
+ * refeita aqui no servidor (JWT + introspect em tempo real + teto diário) e o pedido vai direto para a
+ * geração, sem cobrança.
  */
 export async function createOrder(input: {
   user: SessionUser;
@@ -76,8 +78,8 @@ export async function createOrder(input: {
 }) {
   const { user } = input;
   if (input.free) {
-    if (!user.is_admin || !(await confirmAdminRealtime(user.id))) {
-      throw new ForbiddenError("Apenas admins dos Perturbados podem gerar sem pagamento.");
+    if (!isOwner(user) || !(await confirmAdminRealtime(user.id))) {
+      throw new ForbiddenError("Apenas o dono do projeto pode gerar sem pagamento.");
     }
     const since = new Date(Date.now() - 86_400_000).toISOString();
     if ((await repo.countGrantsSince(user.id, since)) >= env().ADMIN_FREE_DAILY_LIMIT) {
@@ -86,7 +88,7 @@ export async function createOrder(input: {
   } else {
     await checkPendingLimit(user);
   }
-  const testPrice = input.free ? null : await adminTestPrice(user);
+  const testPrice = input.free ? null : await adminPrice(user, input.package);
   const amount = input.free ? 0 : (testPrice ?? priceFor(input.package));
 
   const info = PACKAGE_INFO[input.package];
@@ -115,7 +117,7 @@ export async function createOrder(input: {
     await dispatch(id, ["paid"]);
     return id;
   }
-  if (testPrice) await alertOps(`Admin ${user.email} (${user.id}) criou o pedido ${id} com preço de teste (${amount} centavos).`);
+  if (testPrice) await alertOps(`Admin ${user.email} (${user.id}) criou o pedido ${id} com preço de admin (${amount} centavos).`);
   return id;
 }
 
@@ -124,7 +126,7 @@ export async function createCreditsOrder(user: SessionUser, parent: Order) {
   if (parent.kind !== "character" || parent.user_id !== user.id) throw new ForbiddenError("Só o dono do personagem pode comprar poses.");
   if (!parent.result_attempt) throw new UserError("O personagem ainda não ficou pronto.");
   await checkPendingLimit(user);
-  const testPrice = await adminTestPrice(user);
+  const testPrice = await adminPrice(user, "pose_pack");
   const id = crypto.randomUUID();
   await repo.createOrder({
     id,
@@ -281,7 +283,7 @@ function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-export async function requestCustomPose(order: Order, user: SessionUser, rawPrompt: string) {
+export async function requestCustomPose(order: Order, user: SessionUser, rawPrompt: string, aspect: Aspect = "portrait") {
   if (order.kind !== "character" || order.user_id !== user.id) throw new ForbiddenError("Só o dono do personagem pode gerar poses.");
   if (!order.result_attempt || !order.outputs?.sheet) throw new UserError("O personagem ainda não ficou pronto.");
   if (order.status === "processing") throw new UserError("Espere a nova geração do personagem terminar.");
@@ -306,6 +308,7 @@ export async function requestCustomPose(order: Order, user: SessionUser, rawProm
       order_id: order.id,
       user_id: user.id,
       prompt,
+      aspect,
       sheet_attempt: order.result_attempt!,
       worker_id: WORKER_ID,
     });
@@ -313,7 +316,7 @@ export async function requestCustomPose(order: Order, user: SessionUser, rawProm
   });
 
   startCustomPose(
-    { orderId: order.id, requestId: id, sheetAttempt: order.result_attempt, prompt },
+    { orderId: order.id, requestId: id, sheetAttempt: order.result_attempt, prompt, aspect },
     {
       async completed() {
         await repo.completePoseRequest(id);
@@ -354,6 +357,7 @@ export type PublicOrder = {
   custom_poses: {
     id: string;
     prompt: string;
+    aspect: Aspect;
     status: repo.PoseRequest["status"];
     failure_reason: string | null;
     image: ImageLink | null;
@@ -402,6 +406,7 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
       reqs.map(async (r) => ({
         id: r.id,
         prompt: r.prompt,
+        aspect: r.aspect ?? "portrait",
         status: r.status,
         failure_reason: r.failure_reason,
         image: r.status === "completed" ? await link(keys.custom(order.id, r.id), `pose-${r.id.slice(0, 8)}.png`) : null,
@@ -437,7 +442,11 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
     results,
     custom_poses: custom,
     credits_balance: balance,
-    pose_pack: { size: env().POSE_PACK_SIZE, price_cents: env().PRICE_POSE_PACK_CENTS },
+    pose_pack: {
+      size: env().POSE_PACK_SIZE,
+      // só exibição: o preço cobrado é recalculado em createCreditsOrder
+      price_cents: viewer?.is_admin ? adminPrices().pose_pack : env().PRICE_POSE_PACK_CENTS,
+    },
     mock_payment: order.payment_provider === "mock",
     free_grant: !!order.granted_by,
     is_owner: viewer?.id === order.user_id,

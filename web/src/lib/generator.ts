@@ -2,7 +2,7 @@ import "server-only";
 import crypto from "node:crypto";
 import https from "node:https";
 import { env } from "@/lib/env";
-import type { Outfit, Pose } from "@/lib/catalog";
+import { ASPECT_INFO, type Aspect, type Outfit, type Pose } from "@/lib/catalog";
 
 /**
  * Geração das imagens com a API de imagens da OpenAI (endpoint de edição, que aceita imagens de referência).
@@ -95,10 +95,16 @@ function scenePrompt(scene: string) {
 }
 
 /** Texto livre do cliente: vira a cena, sem mudar a identidade do personagem. */
-function customPrompt(text: string) {
+const FRAMING: Record<Aspect, string> = {
+  portrait: "vertical",
+  square: "square",
+  landscape: "wide horizontal",
+};
+
+function customPrompt(text: string, aspect: Aspect) {
   const clean = text.replace(/[\u0000-\u001f]+/g, " ").trim();
   return scenePrompt(
-    "in the scene the customer described below (it may be in Portuguese). Use it only for the pose, action, " +
+    `in a ${FRAMING[aspect]} composition, in the scene the customer described below (it may be in Portuguese). Use it only for the pose, action, ` +
       "setting, camera and props; keep the character's identity, face, hair and render style, and keep the " +
       "outfit unless the customer clearly asks for different clothes. Customer's description: «" +
       clean +
@@ -157,7 +163,7 @@ function postMultipart(url: string, token: string, fields: Record<string, string
   });
 }
 
-async function imageEdit(images: ImageInput[], prompt: string): Promise<Buffer> {
+async function imageEdit(images: ImageInput[], prompt: string, size = ASPECT_INFO.portrait.size): Promise<Buffer> {
   const e = env();
   const t0 = Date.now();
   let lastErr = "";
@@ -168,7 +174,7 @@ async function imageEdit(images: ImageInput[], prompt: string): Promise<Buffer> 
       res = await postMultipart(
         `${API}/images/edits`,
         e.OPENAI_API_KEY!,
-        { model: e.OPENAI_IMAGE_MODEL, prompt, size: "1024x1536", quality: e.OPENAI_IMAGE_QUALITY, n: "1" },
+        { model: e.OPENAI_IMAGE_MODEL, prompt, size, quality: e.OPENAI_IMAGE_QUALITY, n: "1" },
         images,
         240_000,
       );
@@ -220,8 +226,8 @@ export function generatePose(sheet: Buffer, pose: Pose) {
 }
 
 /** Ficha → pose descrita pelo cliente (PNG). */
-export function generateCustomPose(sheet: Buffer, text: string) {
-  return imageEdit([{ data: sheet, mime: "image/png", name: "ficha.png" }], customPrompt(text));
+export function generateCustomPose(sheet: Buffer, text: string, aspect: Aspect) {
+  return imageEdit([{ data: sheet, mime: "image/png", name: "ficha.png" }], customPrompt(text, aspect), ASPECT_INFO[aspect].size);
 }
 
 /**

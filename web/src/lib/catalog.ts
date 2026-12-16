@@ -72,6 +72,15 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 /** Limite do texto de uma pose personalizada. */
 export const CUSTOM_POSE_MAX_CHARS = 300;
 
+/** Proporção das poses do seu jeito (tamanhos aceitos pela API de imagens). */
+export const ASPECTS = ["portrait", "square", "landscape"] as const;
+export type Aspect = (typeof ASPECTS)[number];
+export const ASPECT_INFO: Record<Aspect, { label: string; size: string; ratio: string }> = {
+  portrait: { label: "Em pé", size: "1024x1536", ratio: "2/3" },
+  square: { label: "Quadrada", size: "1024x1024", ratio: "1/1" },
+  landscape: { label: "Deitada", size: "1536x1024", ratio: "3/2" },
+};
+
 export function formatBRL(cents: number) {
   return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }

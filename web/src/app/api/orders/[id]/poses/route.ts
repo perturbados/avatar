@@ -1,10 +1,13 @@
 import { z } from "zod";
-import { CUSTOM_POSE_MAX_CHARS } from "@/lib/catalog";
+import { ASPECTS, CUSTOM_POSE_MAX_CHARS } from "@/lib/catalog";
 import { getOrder } from "@/lib/db/orders";
 import { error, json, requireUser } from "@/lib/http";
 import { ForbiddenError, UserError, requestCustomPose } from "@/lib/orders-service";
 
-const body = z.object({ prompt: z.string().min(1).max(CUSTOM_POSE_MAX_CHARS * 2) });
+const body = z.object({
+  prompt: z.string().min(1).max(CUSTOM_POSE_MAX_CHARS * 2),
+  aspect: z.enum(ASPECTS).default("portrait"),
+});
 
 /** Gera uma pose nova a partir da descrição do cliente (gasta 1 crédito; falha devolve o crédito). */
 export async function POST(req: Request, ctx: RouteContext<"/api/orders/[id]/poses">) {
@@ -16,7 +19,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/orders/[id]/pos
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return error(422, "Descreva a pose ou a cena.");
   try {
-    const requestId = await requestCustomPose(order, user, parsed.data.prompt);
+    const requestId = await requestCustomPose(order, user, parsed.data.prompt, parsed.data.aspect);
     return json({ id: requestId }, 201);
   } catch (err) {
     if (err instanceof UserError) return error(409, err.message);
