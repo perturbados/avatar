@@ -88,12 +88,12 @@ async function createSqlite(dir: string): Promise<Db> {
  * - kind = 'credits': compra de poses extras para o personagem `parent_id` (`credits_qty` poses).
  * Saldo de poses = pose_credits + créditos comprados (pagos) - pedidos de pose que não falharam.
  */
-function schema(pg: boolean) {
+function ordersTable(pg: boolean, name = "orders") {
   const id = pg ? "uuid" : "text";
   const json = pg ? "jsonb" : "text";
   const ts = pg ? "timestamptz" : "text";
   return /* sql */ `
-create table if not exists orders (
+create table if not exists ${name} (
   id ${id} primary key,
   kind text not null default 'character' check (kind in ('character','credits')),
   parent_id ${id},
@@ -127,7 +127,14 @@ create table if not exists orders (
   dispatched_at ${ts},
   completed_at ${ts},
   input_deleted_at ${ts}
-);
+);`;
+}
+
+function schema(pg: boolean) {
+  const id = pg ? "uuid" : "text";
+  const ts = pg ? "timestamptz" : "text";
+  return /* sql */ `
+${ordersTable(pg)}
 create index if not exists orders_status_idx on orders (status, updated_at);
 create index if not exists orders_created_idx on orders (created_at);
 create index if not exists orders_user_idx on orders (user_id, created_at);
@@ -152,6 +159,51 @@ create index if not exists pose_requests_status_idx on pose_requests (status, up
 `;
 }
 
+async function columns(client: Db, table: string) {
+  const rows =
+    client.dialect === "postgres"
+      ? await client.all<{ name: string }>(
+          "select column_name as name from information_schema.columns where table_schema = current_schema() and table_name = ?",
+          [table],
+        )
+      : await client.all<{ name: string }>(`select name from pragma_table_info('${table}')`);
+  return new Set(rows.map((r) => r.name));
+}
+
+/**
+ * Migra a tabela `orders` da primeira versão (pacote de estilos PS1/PS2/Xbox) para a atual.
+ * Os pedidos antigos continuam visíveis, mas sem resultados (o formato das imagens mudou).
+ */
+async function migrate(client: Db) {
+  const cols = await columns(client, "orders");
+  if (cols.size === 0 || cols.has("kind")) return; // banco novo ou já migrado
+  console.log("[db] migrando a tabela orders para o formato do personagem low poly");
+  if (client.dialect === "postgres") {
+    await client.exec(/* sql */ `
+begin;
+alter table orders add column kind text not null default 'character' check (kind in ('character','credits'));
+alter table orders add column parent_id uuid;
+alter table orders add column outfit text;
+alter table orders add column pose_credits integer not null default 0;
+alter table orders add column credits_qty integer not null default 0;
+alter table orders drop constraint if exists orders_package_check;
+alter table orders add constraint orders_package_check check (package in ('basic','complete','credits'));
+alter table orders drop column if exists styles;
+alter table orders drop column if exists stage_style;
+commit;`);
+    return;
+  }
+  // SQLite não altera CHECK nem NOT NULL: recria a tabela e copia as colunas em comum
+  await client.exec(`drop table if exists orders_new; ${ordersTable(false, "orders_new")}`);
+  const keep = [...(await columns(client, "orders_new"))].filter((c) => cols.has(c)).join(", ");
+  await client.exec(`
+begin;
+insert into orders_new (${keep}) select ${keep} from orders;
+drop table orders;
+alter table orders_new rename to orders;
+commit;`);
+}
+
 const g = globalThis as unknown as { __retroDb?: Promise<Db> };
 
 /** Conexão única por processo (sobrevive ao hot reload do `next dev`), com o schema já aplicado. */
@@ -159,6 +211,7 @@ export function db(): Promise<Db> {
   g.__retroDb ??= (async () => {
     const e = env();
     const client = e.DATABASE_URL ? await createPostgres(e.DATABASE_URL) : await createSqlite(e.DATA_DIR);
+    await migrate(client);
     await client.exec(schema(client.dialect === "postgres"));
     return client;
   })().catch((err) => {
