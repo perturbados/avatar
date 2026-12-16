@@ -3,7 +3,8 @@ import { db } from "./client";
 import type { Aspect, Look, OrderKind, OrderStatus, Outfit, PackageId, Pose, Stage } from "@/lib/catalog";
 
 /** Arquivos gerados por uma tentativa: a ficha do personagem e as poses do pacote. */
-export type Outputs = { sheet: boolean; poses: Pose[] };
+/** `sheetCutout`: a ficha foi gerada já com o personagem em PNG à parte (fichas novas). */
+export type Outputs = { sheet: boolean; sheetCutout?: boolean; poses: Pose[] };
 export type PaymentData = {
   method?: "pix" | "card";
   mp_payment_id?: string;
@@ -77,6 +78,8 @@ export interface PoseRequest {
   /** Outro personagem do mesmo cliente que aparece junto na imagem. */
   partner_order_id: string | null;
   partner_sheet_attempt: number | null;
+  /** 1: personagem gerado à parte e colado no cenário (tem PNG); 0: personagem e cenário numa geração só. */
+  separate: number;
   status: "processing" | "completed" | "failed";
   /** Tentativa cuja ficha foi usada como referência. */
   sheet_attempt: number;
@@ -370,14 +373,15 @@ export async function createPoseRequest(input: {
   outfit_text: string | null;
   partner_order_id: string | null;
   partner_sheet_attempt: number | null;
+  separate: boolean;
   sheet_attempt: number;
   worker_id: string;
 }) {
   const d = await db();
   const t = now();
   await d.run(
-    `insert into pose_requests (id, order_id, user_id, prompt, aspect, background, look, outfit_text, partner_order_id, partner_sheet_attempt, status, sheet_attempt, worker_id, created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'processing', ?, ?, ?, ?)`,
+    `insert into pose_requests (id, order_id, user_id, prompt, aspect, background, look, outfit_text, partner_order_id, partner_sheet_attempt, separate, status, sheet_attempt, worker_id, created_at, updated_at)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'processing', ?, ?, ?, ?)`,
     [
       input.id,
       input.order_id,
@@ -389,6 +393,7 @@ export async function createPoseRequest(input: {
       input.outfit_text,
       input.partner_order_id,
       input.partner_sheet_attempt,
+      input.separate ? 1 : 0,
       input.sheet_attempt,
       input.worker_id,
       t,

@@ -15,6 +15,8 @@ export type CustomPose = {
   image: ImageLink | null;
   cutout: ImageLink | null;
   created_at: string;
+  /** false: personagem e cenário gerados juntos (sem PNG do personagem). */
+  separate: boolean;
 };
 
 /** Espelho de PublicOrder (src/lib/orders-service.ts) para o navegador. */

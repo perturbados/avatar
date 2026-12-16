@@ -90,6 +90,14 @@ export async function deletePendingOrder(order: Order, user: SessionUser) {
 }
 
 /**
+ * A versão `attempt` da ficha já tem o personagem em PNG? Fichas novas já nascem com ele (outputs.sheetCutout);
+ * nas antigas, ele existe se o cliente pediu (sheet_cutout_attempt).
+ */
+function hasSheetPng(order: Order, attempt: number) {
+  return (order.result_attempt === attempt && !!order.outputs?.sheetCutout) || order.sheet_cutout_attempt === attempt;
+}
+
+/**
  * O personagem da ficha (T-pose) sem o cenário, em PNG. Gerado na primeira vez que o dono pede (1 geração,
  * sem custo para o cliente) e guardado; uma nova geração do personagem pede um PNG novo.
  */
@@ -99,7 +107,7 @@ export async function requestSheetCutout(order: Order, user: SessionUser) {
   const attempt = order.result_attempt;
   if (!attempt || !order.outputs?.sheet) throw new UserError("O personagem ainda não ficou pronto.");
   if (order.status === "processing") throw new UserError("Espere a nova geração do personagem terminar.");
-  if (order.sheet_cutout_attempt === attempt) return "ready" as const;
+  if (hasSheetPng(order, attempt)) return "ready" as const;
   startSheetCutout(order.id, attempt, () => repo.setSheetCutoutAttempt(order.id, attempt));
   return "processing" as const;
 }
@@ -359,6 +367,8 @@ export type ImageInput = {
   aspect?: Aspect;
   /** Outro personagem do mesmo cliente para aparecer junto (gasta o crédito deste pedido). */
   partnerOrderId?: string;
+  /** false: personagem e cenário numa geração só (o cenário pode ficar na frente dele; sem PNG). Padrão: true. */
+  separate?: boolean;
 };
 
 /** Personagem do cliente que pode entrar numa imagem de outro: pago, pronto e com a ficha guardada. */
@@ -382,6 +392,7 @@ export async function requestCustomPose(order: Order, user: SessionUser, input: 
   const look: Look = input.look ?? "current";
   const aspect: Aspect = input.aspect ?? "portrait";
   const outfitText = look === "custom" ? tidyText(input.outfitText) : null;
+  const separate = input.separate ?? true;
   if (prompt.length < 3) throw new UserError("Descreva a pose.");
   if (prompt.length > CUSTOM_POSE_MAX_CHARS) throw new UserError(`Use no máximo ${CUSTOM_POSE_MAX_CHARS} caracteres na pose.`);
   if (background.length > BACKGROUND_MAX_CHARS) throw new UserError(`Use no máximo ${BACKGROUND_MAX_CHARS} caracteres no fundo.`);
@@ -428,6 +439,7 @@ export async function requestCustomPose(order: Order, user: SessionUser, input: 
       outfit_text: outfitText,
       partner_order_id: partner?.orderId ?? null,
       partner_sheet_attempt: partner?.sheetAttempt ?? null,
+      separate,
       sheet_attempt: order.result_attempt!,
       worker_id: WORKER_ID,
     });
@@ -435,7 +447,7 @@ export async function requestCustomPose(order: Order, user: SessionUser, input: 
   });
 
   startCustomPose(
-    { orderId: order.id, requestId: id, sheetAttempt: order.result_attempt, prompt, background, look, outfitText, aspect, partner, names },
+    { orderId: order.id, requestId: id, sheetAttempt: order.result_attempt, prompt, background, look, outfitText, aspect, partner, names, separate },
     {
       async completed() {
         await repo.completePoseRequest(id);
@@ -492,6 +504,8 @@ export type PublicOrder = {
     failure_reason: string | null;
     image: ImageLink | null;
     /** Só o personagem, com fundo transparente (imagens feitas antes da montagem não têm). */
+    /** false: personagem e cenário gerados juntos (sem PNG do personagem). */
+    separate: boolean;
     cutout: ImageLink | null;
     created_at: string;
   }[];
@@ -528,8 +542,8 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
   if (order.kind === "character" && order.status !== "refunded" && order.outputs?.sheet && shown > 0) {
     results = {
       sheet: await link(keys.sheet(order.id, shown), "personagem.png"),
-      sheet_cutout: order.sheet_cutout_attempt === shown ? await link(keys.sheetCutout(order.id, shown), "personagem-tpose.png") : null,
-      sheet_cutout_state: order.sheet_cutout_attempt === shown ? null : sheetCutoutState(order.id, shown),
+      sheet_cutout: hasSheetPng(order, shown) ? await link(keys.sheetCutout(order.id, shown), "personagem-tpose.png") : null,
+      sheet_cutout_state: hasSheetPng(order, shown) ? null : sheetCutoutState(order.id, shown),
       poses: await Promise.all(
         order.outputs.poses.map(async (pose) => ({ pose, ...(await link(keys.pose(order.id, shown, pose), `pose-${pose}.png`)) })),
       ),
@@ -552,8 +566,9 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
         status: r.status,
         failure_reason: r.failure_reason,
         image: r.status === "completed" ? await link(keys.custom(order.id, r.id), `imagem-${r.id.slice(0, 8)}.png`) : null,
+        separate: r.separate !== 0,
         cutout:
-          r.status === "completed" && r.background !== null
+          r.status === "completed" && r.background !== null && r.separate !== 0
             ? await link(keys.customCutout(order.id, r.id), `personagem-${r.id.slice(0, 8)}.png`)
             : null,
         created_at: r.created_at,

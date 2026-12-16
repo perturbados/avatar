@@ -9,7 +9,9 @@ import {
   generateBackground,
   generateCharacterCutout,
   generateSheetCutout,
+  SHEET_PLACE,
   generateFittedBackground,
+  generateFullScene,
   generatePose,
   generateSheet,
 } from "@/lib/generator";
@@ -56,6 +58,8 @@ async function limited<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+const MIME_OF: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const mock = () => env().PIPELINE_DRIVER === "mock";
 const mockDelay = () => sleep(Number(process.env.MOCK_PIPELINE_STEP_MS ?? 1200));
@@ -96,17 +100,51 @@ async function runCharacterJob(order: Order, hooks: JobHooks) {
   const abortIfReplaced = async () => {
     if (!(await hooks.isCurrent())) throw new Superseded();
   };
+  // Ficha igual às imagens: 1) o personagem em T-pose sem fundo; 2) o cenário criado em volta dele (inspirado
+  // no lugar da foto); 3) o PNG original colado por cima. O PNG sem fundo fica guardado para baixar.
   await hooks.progress("sheet", 0.05, STAGE_LABEL.sheet);
-  let sheet: Buffer;
+  const [W, H] = (mock() ? [384, 576] : ASPECT_INFO.portrait.size.split("x").map(Number)) as [number, number];
+  let cutout: Buffer;
   if (mock()) {
     await mockDelay();
-    sheet = renderMockPng("sheet");
+    cutout = renderMockPng("sheet", { background: false });
   } else {
     // só na nova geração pedida pelo cliente: o que ele quer de diferente
     const note = order.regen_used > 0 ? order.regen_note : null;
-    sheet = await limited(() => generateSheet(photo, ext, (order.outfit ?? "auto") as Outfit, note));
+    cutout = await limited(() => generateSheet(photo, ext, (order.outfit ?? "auto") as Outfit, note));
   }
   await abortIfReplaced();
+  await hooks.progress("sheet", 0.2, "Montando o cenário em volta do personagem");
+  let background: Buffer;
+  try {
+    const canvas = placeOnCanvas(cutout, W, H);
+    if (mock()) {
+      await mockDelay();
+      background = renderMockPng("custom", { figure: false, size: [W, H] });
+    } else {
+      const reference = { data: photo, mime: MIME_OF[ext] ?? "image/jpeg", name: `foto.${ext}` };
+      background = await limited(() => generateFittedBackground(canvas, SHEET_PLACE, "portrait", reference));
+    }
+    const got = pngSize(background);
+    if (got.width !== W || got.height !== H) throw new Error(`fundo veio ${got.width}x${got.height}, esperado ${W}x${H}`);
+  } catch (err) {
+    if (err instanceof GenerationError && err.reason === "moderation") throw err;
+    // reserva: cenário gerado à parte (o encaixe fica pior, mas a ficha sai)
+    console.warn(`[pipeline] ficha ${order.id}: cenário encaixado falhou, usando cenário à parte`, err);
+    background = mock()
+      ? renderMockPng("custom", { figure: false, size: [W, H] })
+      : await limited(() => generateBackground("a calm PS2-era low-poly everyday place", "portrait"));
+  }
+  await abortIfReplaced();
+  let sheet: Buffer;
+  let sheetPng: Buffer;
+  try {
+    sheet = composeOnBackground(background, cutout);
+    sheetPng = tidyCutout(cutout);
+  } catch (err) {
+    throw new GenerationError("internal", `montagem da ficha: ${String(err)}`);
+  }
+  await st.put(keys.sheetCutout(order.id, order.attempt), sheetPng, "image/png");
   await st.put(keys.sheet(order.id, order.attempt), sheet, "image/png");
   const tSheet = Date.now() - t0;
 
@@ -131,7 +169,7 @@ async function runCharacterJob(order: Order, hooks: JobHooks) {
   );
 
   await hooks.progress("upload", 0.98, STAGE_LABEL.upload);
-  await hooks.completed({ sheet: true, poses: [...order.poses] as Pose[] }, { sheet_s: tSheet / 1000, total_s: (Date.now() - t0) / 1000 });
+  await hooks.completed({ sheet: true, sheetCutout: true, poses: [...order.poses] as Pose[] }, { sheet_s: tSheet / 1000, total_s: (Date.now() - t0) / 1000 });
 }
 
 // ---------------- pose personalizada ----------------
@@ -156,6 +194,8 @@ export type ImageRequest = {
   partner?: { orderId: string; sheetAttempt: number } | null;
   /** Nomes dos personagens (do pedido), para a pose em dupla poder chamar cada um pelo nome. */
   names?: { first: string | null; second: string | null };
+  /** false: personagem e cenário numa geração só (o cenário pode ficar na frente dele; sem PNG). */
+  separate?: boolean;
 };
 
 const ASPECT_MOCK: Record<Aspect, [number, number]> = { portrait: [384, 576], square: [480, 480], landscape: [576, 384] };
@@ -177,6 +217,22 @@ export function startCustomPose(input: ImageRequest, hooks: PoseHooks) {
       if (!partnerSheet) throw new GenerationError("internal", "ficha do segundo personagem não encontrada");
     }
     const place = input.background.trim() || `a calm everyday place that fits this pose: ${input.prompt}`;
+    if (input.separate === false) {
+      // tudo numa geração só: o cenário pode ficar na frente do personagem (sem PNG dele à parte)
+      let full: Buffer;
+      if (mock()) {
+        await mockDelay();
+        const [mw, mh] = ASPECT_MOCK[input.aspect];
+        full = composeOnBackground(renderMockPng("custom", { figure: false, size: [mw, mh] }), renderMockPng("custom", { background: false }));
+      } else {
+        full = await limited(() =>
+          generateFullScene(sheet, input.prompt, input.look, input.outfitText, place, input.aspect, partnerSheet, input.names),
+        );
+      }
+      await st.put(keys.custom(input.orderId, input.requestId), full, "image/png");
+      await hooks.completed();
+      return;
+    }
     // 1) o personagem na pose, com fundo transparente; 2) o fundo criado EM VOLTA dele, já posicionado
     //    na tela final; 3) o PNG original é colado por cima, então o personagem não muda nada.
     const [W, H] = (mock() ? ASPECT_MOCK[input.aspect] : ASPECT_INFO[input.aspect].size.split("x").map(Number)) as [number, number];

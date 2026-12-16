@@ -137,7 +137,7 @@ As imagens são geradas pela API de imagens da OpenAI direto do app (não precis
 1. https://platform.openai.com/api-keys → **Create new secret key** (projeto só para o Retro Avatar, se quiser separar os custos).
 2. https://platform.openai.com/settings/organization/billing → coloque crédito e, de preferência, um **limite de gasto mensal**.
 3. Square Cloud → Environment Variables: `PIPELINE_DRIVER=openai` e `OPENAI_API_KEY=<a chave>` → **Restart**.
-4. Custo por pedido (qualidade `high`): cerca de US$ 0,05 por geração. Pacote = personagem + 3 imagens × 2 gerações (personagem recortado + fundo) = 7 gerações (~US$ 0,35); +3 imagens = 6 gerações (~US$ 0,30).
+4. Custo por pedido (qualidade `high`): cerca de US$ 0,05 por geração. Pacote = ficha (personagem em T-pose recortado + cenário em volta = 2) + 3 imagens × 2 gerações (personagem recortado + fundo) = 8 gerações (~US$ 0,40); +3 imagens = 6 gerações (~US$ 0,30). Nova geração do personagem = 2.
 
 Opcionais: `OPENAI_IMAGE_QUALITY` (`low`/`medium`/`high`), `OPENAI_CONCURRENCY` (imagens ao mesmo tempo, padrão 4), `OPENAI_IMAGE_MODEL`, `OPENAI_TEXT_MODEL` (modelo pequeno que confere se o texto da roupa é mesmo roupa, padrão `gpt-5.4-nano`).
 

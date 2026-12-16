@@ -155,6 +155,7 @@ create table if not exists pose_requests (
   outfit_text text,
   partner_order_id text,
   partner_sheet_attempt integer,
+  separate integer not null default 1,
   status text not null check (status in ('processing','completed','failed')),
   sheet_attempt integer not null,
   worker_id text,
@@ -194,6 +195,8 @@ async function migrate(client: Db) {
     ["outfit_text", "text"],
     ["partner_order_id", "text"],
     ["partner_sheet_attempt", "integer"],
+    // 1: personagem gerado à parte e colado no cenário (tem PNG); 0: tudo numa geração só
+    ["separate", "integer not null default 1"],
   ];
   for (const [col, ddl] of added) {
     if (poseCols.size > 0 && !poseCols.has(col)) await client.exec(`alter table pose_requests add column ${col} ${ddl}`);

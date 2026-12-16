@@ -36,9 +36,9 @@ Divulgar com algo quebrado queima a primeira impressão. Faça nesta ordem:
 | | Pix | Cartão |
 | :--- | ---: | ---: |
 | Preço | R$ 10,00 | R$ 10,00 |
-| OpenAI (~7 gerações ≈ US$ 0,35) | ≈ R$ 2,00 | ≈ R$ 2,00 |
+| OpenAI (~8 gerações ≈ US$ 0,40) | ≈ R$ 2,30 | ≈ R$ 2,30 |
 | Mercado Pago | ≈ R$ 0,10 | ≈ R$ 0,50 |
-| **Sobra** | **≈ R$ 7,90** | **≈ R$ 7,50** |
+| **Sobra** | **≈ R$ 7,60** | **≈ R$ 7,20** |
 
 Regra para anúncio pago (Fase 5): **cada venda pode custar no máximo ~R$ 5 em anúncio**, senão você paga para vender.
 
@@ -176,7 +176,7 @@ IAs recomendam o que **aparece em fontes que elas leem**: páginas indexadas (Go
 | Conversão (vendas ÷ visitas) | as duas acima | ~1–3% |
 | Reembolsos | Discord (avisos ↩️) | abaixo de 1 a cada 10 |
 | Falhas de geração | alertas do Discord | quase zero |
-| Gasto OpenAI | painel da OpenAI | ≈ R$ 2 por venda |
+| Gasto OpenAI | painel da OpenAI | ≈ R$ 2,30 por venda |
 | Páginas indexadas | Google Search Console / Bing | todas as públicas |
 | Citações em IA | teste mensal (Fase 5) | aparecer em pelo menos 1 |
 

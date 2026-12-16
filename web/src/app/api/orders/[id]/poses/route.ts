@@ -11,6 +11,8 @@ const body = z.object({
   outfit_text: z.string().max(OUTFIT_TEXT_MAX_CHARS * 2).optional(),
   aspect: z.enum(ASPECTS).default("portrait"),
   partner_order_id: z.string().uuid().optional(),
+  /** false: personagem e cenário numa geração só (o cenário pode ficar na frente dele; sem PNG). */
+  separate: z.boolean().default(true),
 });
 
 /** Gera uma imagem do pacote: pose, fundo, roupa e formato (gasta 1 crédito; falha devolve o crédito). */
@@ -31,6 +33,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/orders/[id]/pos
       outfitText: d.outfit_text,
       aspect: d.aspect,
       partnerOrderId: d.partner_order_id,
+      separate: d.separate,
     });
     return json({ id: requestId }, 201);
   } catch (err) {

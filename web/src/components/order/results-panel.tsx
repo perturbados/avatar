@@ -19,6 +19,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -252,6 +253,8 @@ function CustomPoses({
   const [outfitText, setOutfitText] = useState("");
   const [aspect, setAspect] = useState<Aspect>("portrait");
   const [partner, setPartner] = useState<string | null>(null);
+  // marcado: personagem idêntico à ficha, colado no cenário, com PNG; desmarcado: tudo junto (cenário na frente dele)
+  const [separate, setSeparate] = useState(true);
   const chosen = order.partners.find((p) => p.id === partner) ?? null;
   const [sending, setSending] = useState(false);
   const [buying, setBuying] = useState(false);
@@ -276,6 +279,7 @@ function CustomPoses({
         outfit_text: look === "custom" ? outfitText : undefined,
         aspect,
         partner_order_id: partner ?? undefined,
+        separate,
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -315,8 +319,9 @@ function CustomPoses({
           <Sparkles className="size-5 text-accent" /> Suas imagens
         </CardTitle>
         <CardDescription>
-          Monte cada imagem: a pose, o fundo e a roupa. Cada uma vem também com
-          o personagem recortado (PNG transparente).
+          Monte cada imagem: a pose, o fundo e a roupa. Com o personagem
+          separado do cenário, ela vem também com o personagem recortado (PNG
+          transparente).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -463,6 +468,23 @@ function CustomPoses({
                     </Button>
                   );
                 })}
+              </div>
+            </div>
+            <div className="flex items-start gap-3">
+              <Checkbox
+                id="separate"
+                checked={separate}
+                onCheckedChange={(v) => setSeparate(v === true)}
+                disabled={off}
+                className="mt-0.5"
+              />
+              <div className="space-y-1">
+                <Label htmlFor="separate">Personagem separado do cenário</Label>
+                <p className="text-xs text-muted-foreground">
+                  {separate
+                    ? "O personagem fica idêntico ao da ficha e vem também em PNG, sem fundo. Ele fica sempre na frente do cenário."
+                    : "Personagem e cenário feitos juntos: partes do cenário podem ficar na frente dele (dentro de um carro, atrás de uma mesa). Não vem o PNG do personagem, e ele pode mudar um pouco em relação à ficha."}
+                </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">

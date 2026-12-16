@@ -76,12 +76,20 @@ export function sheetPrompt(outfit: Outfit, note?: string | null) {
     "standing straight and facing the camera directly (front view), both arms stretched straight out to " +
     "the sides, horizontal at shoulder height, palms facing down, fingers straight and together, legs " +
     "straight and slightly apart, feet pointing forward, neutral relaxed face, nothing in the hands. Eye-" +
-    "level camera at a medium distance, the whole figure including both hands fully inside the frame, in " +
-    "a " +
-    "PS2-era low-poly environment inspired by the photo's setting. No text." +
+    "level camera at a medium distance, the whole figure including both hands fully inside the frame. " +
+    "Only the character, isolated on a transparent background: no background, no floor, no ground shadow, no " +
+    "scenery, no furniture, no other people, no text. Clean edges." +
     fix
   );
 }
+
+/**
+ * Cenário da ficha, inspirado no lugar da foto. Vai como `place` do fundo encaixado: a foto entra como 2ª imagem
+ * só para o lugar (a pessoa da foto nunca é desenhada de novo; o personagem já está na 1ª imagem).
+ */
+export const SHEET_PLACE =
+  "a PS2-era low-poly environment inspired by the place in the SECOND image (the original photo): the same kind of " +
+  "place, colors and light. Use the second image ONLY as a reference for the place: never draw the person from it";
 
 const SCENES: Record<Pose, string> = {
   portrait:
@@ -135,7 +143,6 @@ function lookPrompt(look: Look, outfitText: string | null) {
   return `Change ONLY the clothes and shoes to ${what}, in the same low-poly style with painted texture details; keep the face, hair, glasses and jewelry. `;
 }
 
-/** Ficha → só o personagem (ou os dois), na pose pedida, com fundo transparente (vai ser colado no fundo). */
 /** Nomes que o cliente deu aos personagens (o da ficha principal e o do outro, na geração em dupla). */
 export type CharacterNames = { first: string | null; second: string | null };
 
@@ -152,7 +159,17 @@ function namesPrompt(names: CharacterNames) {
   );
 }
 
-export function cutoutPrompt(pose: string, look: Look, outfitText: string | null, partner: CharacterNames | null) {
+/**
+ * Ficha → o personagem (ou os dois) na pose pedida. Sem `scene`: só o personagem, com fundo transparente (vai ser
+ * colado no fundo). Com `scene`: a imagem inteira de uma vez, com o cenário podendo ficar na frente do corpo.
+ */
+export function cutoutPrompt(
+  pose: string,
+  look: Look,
+  outfitText: string | null,
+  partner: CharacterNames | null,
+  scene?: { place: string; aspect: Aspect },
+) {
   const withPartner = !!partner;
   const who = partner
     ? "TWO PS2-era low-poly characters together in the same image: the character from the FIRST image and the " +
@@ -173,10 +190,19 @@ export function cutoutPrompt(pose: string, look: Look, outfitText: string | null
     "». Framing: follow the customer's description. If they ask for a closer shot (for example waist up, " +
     "\"da barriga pra cima\", \"da cintura pra cima\", chest up, bust, close-up or face), show exactly that crop, " +
     "with the body cut off at the bottom edge of the image. Only if they say nothing about framing, show the full " +
-    `body from head to feet. Camera at eye level. Only ${withPartner ? "the two characters" : "the character"}, ` +
-    "isolated on a transparent background: no background, no floor, no ground shadow, no scenery, no furniture, " +
-    "no other people, no text. Clean edges. Retro PS2 render, low-poly graphics, clearly visible textures, soft " +
-    "natural light, desaturated cold tones."
+    `body from head to feet. Camera at eye level. ` +
+    (scene
+      ? `The full scene in one ${FRAMING[scene.aspect]} image, with the place described by the customer (it may be ` +
+        `in Portuguese): «${clean(scene.place)}». Build the place around ${withPartner ? "them" : "the character"} ` +
+        "as a PS2-era low-poly 3D video game environment, and let objects of the scene be in front of or behind " +
+        "the body wherever the description needs it (for example, sitting inside a car: the door, the window frame " +
+        "and the steering wheel cover parts of the body). Where the feet show, they stand on the floor; the light on " +
+        `the character matches the place, soft contact shadows. No other people besides ${withPartner ? "the two characters" : "the character"}, no text. Retro ` +
+        "PS2 render, low-poly graphics, clearly visible textures, strong film grain, light vignette, desaturated " +
+        "cold tones, light that fits the place, a calm pleasant everyday atmosphere, not horror."
+      : `Only ${withPartner ? "the two characters" : "the character"}, isolated on a transparent background: no ` +
+        "background, no floor, no ground shadow, no scenery, no furniture, no other people, no text. Clean edges. " +
+        "Retro PS2 render, low-poly graphics, clearly visible textures, soft natural light, desaturated cold tones.")
   );
 }
 
@@ -319,9 +345,13 @@ async function imageCall({ prompt, images, mask, size = ASPECT_INFO.portrait.siz
 
 const MIME: Record<string, string> = { jpg: "image/jpeg", png: "image/png", webp: "image/webp" };
 
-/** Foto → ficha do personagem (PNG). */
+/** Foto → o personagem em T-pose, sem fundo (PNG transparente). O cenário vem depois (generateFittedBackground). */
 export function generateSheet(photo: Buffer, ext: string, outfit: Outfit, note?: string | null) {
-  return imageCall({ images: [{ data: photo, mime: MIME[ext] ?? "image/jpeg", name: `foto.${ext}` }], prompt: sheetPrompt(outfit, note) });
+  return imageCall({
+    images: [{ data: photo, mime: MIME[ext] ?? "image/jpeg", name: `foto.${ext}` }],
+    prompt: sheetPrompt(outfit, note),
+    transparent: true,
+  });
 }
 
 /** Ficha → o mesmo personagem na mesma T-pose, sem o cenário (PNG transparente, para baixar). */
@@ -360,11 +390,35 @@ export function generateCharacterCutout(
   return imageCall({ images, prompt: cutoutPrompt(pose, look, outfitText, partnerSheet ? names : null), transparent: true });
 }
 
+/**
+ * Ficha → a imagem inteira numa geração só (personagem + cenário juntos). Para quando o cenário fica na frente
+ * do personagem (dentro de um carro, atrás de uma mesa). Não tem PNG do personagem à parte.
+ */
+export function generateFullScene(
+  sheet: Buffer,
+  pose: string,
+  look: Look,
+  outfitText: string | null,
+  place: string,
+  aspect: Aspect,
+  partnerSheet?: Buffer,
+  names: CharacterNames = { first: null, second: null },
+) {
+  const images: ImageInput[] = [{ data: sheet, mime: "image/png", name: "ficha.png" }];
+  if (partnerSheet) images.push({ data: partnerSheet, mime: "image/png", name: "ficha-2.png" });
+  return imageCall({
+    images,
+    prompt: cutoutPrompt(pose, look, outfitText, partnerSheet ? names : null, { place, aspect }),
+    size: ASPECT_INFO[aspect].size,
+  });
+}
+
 /** Fundo gerado em volta do personagem já posicionado (`canvas` vem de compose.placeOnCanvas). */
-export function generateFittedBackground(canvas: Buffer, place: string, aspect: Aspect) {
+export function generateFittedBackground(canvas: Buffer, place: string, aspect: Aspect, reference?: ImageInput) {
   const img: ImageInput = { data: canvas, mime: "image/png", name: "cena.png" };
   return imageCall({
-    images: [img],
+    // a máscara vale para a 1ª imagem; a 2ª (opcional) é só referência do lugar
+    images: reference ? [img, reference] : [img],
     mask: { ...img, name: "mascara.png" },
     prompt: fittedBackgroundPrompt(place, aspect),
     size: ASPECT_INFO[aspect].size,
