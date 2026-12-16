@@ -65,6 +65,8 @@ const schema = z.object({
   EMAIL_FROM: z.string().default("Retro Avatar <noreply@exemplo.com>"),
 
   DISCORD_WEBHOOK_URL: z.string().url().optional(),
+  /** Canal do Discord que recebe cada venda e cada reembolso (pode ser outro canal que o de alertas). */
+  DISCORD_SALES_WEBHOOK_URL: z.string().url().optional(),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_CHAT_ID: z.string().optional(),
 

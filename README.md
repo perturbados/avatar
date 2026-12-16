@@ -1,9 +1,9 @@
 # Retro Avatar
 
-Foto → personagem 3D de PS2, gerado com a API de imagens da OpenAI. Pacote único (R$ 15,00; admin R$ 5,00): o personagem
+Foto → personagem 3D de PS2, gerado com a API de imagens da OpenAI. Pacote único (R$ 10,00; admin R$ 5,00): o personagem
 e 3 imagens que o cliente monta uma a uma (pose, fundo e roupa). Cada imagem é o personagem gerado com fundo
 transparente colado num fundo gerado à parte (`web/src/lib/compose.ts`); o cliente baixa a imagem ou só o
-personagem em PNG. Mais 3 imagens para o mesmo personagem custam o mesmo valor (R$ 15,00; admin R$ 5,00).
+personagem em PNG. Mais 3 imagens para o mesmo personagem custam o mesmo valor (R$ 10,00; admin R$ 5,00).
 
 ```text
 avatar/
@@ -46,6 +46,7 @@ Antes, preencha o `web/.env` (todas as variáveis estão comentadas no `.env.exa
 | Storage | `STORAGE_DRIVER=squarecloud`, `SQUARECLOUD_BLOB_API_KEY` | Square Cloud → Segurança (escopos blob:read e blob:write) |
 | Geração das imagens | `PIPELINE_DRIVER=openai`, `OPENAI_API_KEY` | platform.openai.com → API keys |
 | E-mail | `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM` | Resend |
+| Vendas no Discord (opcional) | `DISCORD_SALES_WEBHOOK_URL` | cada venda e reembolso, com o valor |
 | Alertas (opcional) | `DISCORD_WEBHOOK_URL` ou `TELEGRAM_*` | |
 
 A aplicação **se recusa a subir** em produção com pagamento ou geração simulados, com `AUTH_MODE=dev` ou com segredos de desenvolvimento.

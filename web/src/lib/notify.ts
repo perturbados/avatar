@@ -32,6 +32,55 @@ export async function alertOps(message: string) {
   for (const r of results) if (r.status === "rejected") console.error("[alerta] falha ao enviar", r.reason);
 }
 
+type MoneyEvent = "sale" | "refund_customer" | "refund_mp";
+
+const MONEY_TITLE: Record<MoneyEvent, string> = {
+  sale: "💰 Venda",
+  refund_customer: "↩️ Reembolso (cliente desistiu no site)",
+  refund_mp: "↩️ Dinheiro devolvido no Mercado Pago (painel ou contestação)",
+};
+
+/**
+ * Avisa no canal de vendas do Discord (DISCORD_SALES_WEBHOOK_URL) cada dinheiro que entra ou volta.
+ * Nunca derruba quem chamou: erro de rede só vai para o log. Pedidos grátis (dono/admin) não avisam.
+ */
+export async function notifyMoney(event: MoneyEvent, order: Order) {
+  const url = env().DISCORD_SALES_WEBHOOK_URL;
+  if (!url || order.amount_cents <= 0 || order.granted_by) return;
+  const value = (order.amount_cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const what = order.kind === "credits" ? `+${order.credits_qty} imagens` : "Personagem + 3 imagens";
+  const [user, domain] = order.email.split("@");
+  const who = `${user.slice(0, 2)}***@${domain ?? ""}`;
+  const appUrl = env().APP_URL.replace(/\/$/, "");
+  const link = `${appUrl}/pedido/${order.kind === "credits" && order.parent_id ? order.parent_id : order.id}`;
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        allowed_mentions: { parse: [] },
+        embeds: [
+          {
+            title: `${MONEY_TITLE[event]}: ${event === "sale" ? "" : "-"}${value}`,
+            color: event === "sale" ? 0x22c55e : 0xef4444,
+            fields: [
+              { name: "O quê", value: what, inline: true },
+              { name: "Cliente", value: who, inline: true },
+              ...(order.name ? [{ name: "Personagem", value: order.name.slice(0, 100), inline: true }] : []),
+              { name: "Pedido", value: `[${order.id.slice(0, 8)}](${link})`, inline: true },
+            ],
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) console.error(`[vendas] Discord respondeu ${res.status}`);
+  } catch (err) {
+    console.error("[vendas] falha ao avisar no Discord", err);
+  }
+}
+
 async function sendEmail(to: string, subject: string, html: string) {
   const e = env();
   if (e.EMAIL_PROVIDER === "console") {

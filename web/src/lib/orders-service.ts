@@ -25,7 +25,7 @@ import { PaymentInputError, payments } from "@/lib/payments";
 import { WORKER_ID, startCharacterJob, startCustomPose, type JobHooks } from "@/lib/pipeline";
 import { isOutfitText, isTextFlagged } from "@/lib/generator";
 import { keys, storage } from "@/lib/storage";
-import { alertOps, emailOrderCompleted, emailOrderFailed } from "@/lib/notify";
+import { alertOps, emailOrderCompleted, emailOrderFailed, notifyMoney } from "@/lib/notify";
 import { confirmAdminRealtime, isOwner, type SessionUser } from "@/lib/auth";
 
 /** Uma nova geração grátis por pedido concluído (reduz pedidos de reembolso). */
@@ -213,6 +213,8 @@ export async function onPaymentApproved(orderId: string, paymentId: string) {
     return { dispatched: false };
   }
   const order = await repo.getOrder(orderId);
+  // aviso de venda no Discord, sem atrasar a liberação do pedido
+  if (order) void notifyMoney("sale", order);
   if (order?.kind === "credits") {
     await repo.completeCreditsOrder(orderId);
     return { dispatched: false };
@@ -622,6 +624,7 @@ export async function requestRefund(order: Order, user: SessionUser) {
     if (!check.ok) throw new UserError(check.reason);
     await payments().refund(fresh.payment_id!, fresh.id);
     await repo.markRefundedPaid(fresh.id);
+    void notifyMoney("refund_customer", fresh);
     await alertOps(
       `Reembolso por desistência: pedido ${fresh.id} (${fresh.kind}, ${fresh.amount_cents} centavos) de ${fresh.email}. Devolvido no Mercado Pago.`,
     );
@@ -633,6 +636,7 @@ export async function onPaymentRefunded(orderId: string, paymentId: string) {
   const order = await repo.getOrder(orderId).catch(() => null);
   if (!order || order.payment_id !== paymentId || order.status === "refunded") return;
   if (await repo.markRefundedPaid(order.id)) {
+    void notifyMoney("refund_mp", order);
     await alertOps(`Pagamento ${paymentId} do pedido ${order.id} foi devolvido no Mercado Pago: pedido travado (sem novas imagens).`);
   }
 }
