@@ -27,8 +27,8 @@ export class GenerationError extends Error {
 
 const STYLE =
   "Turn this photo into a PS2-era 3D character model in the style of Fatal Frame. Low-poly model with " +
-  "clearly visible textures and old-game shaders, retro PS2 render, low-poly graphics. Strong film grain, " +
-  "film scratches, vignette, desaturated cold tones. ";
+  "clearly visible textures and old-game shaders, retro PS2 render, low-poly graphics. Strong film grain, vignette, " +
+  "desaturated cold tones, no scratches, no dust, no lines over the image. ";
 
 const OUTFIT_PROMPT: Record<Outfit, string> = {
   auto:
