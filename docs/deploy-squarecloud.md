@@ -77,7 +77,7 @@ Painel → app → **Settings → Environment Variables**. Variáveis do painel 
 | `UNSAFE_ALLOW_MOCKS_IN_PRODUCTION` | `false` | (texto fixo) |
 | `STORAGE_DRIVER` | `squarecloud` | (texto fixo) |
 | `ADMIN_OWNER` | seu e-mail do SSO | único admin que gera sem pagar (vários separados por vírgula) |
-| `ADMIN_PRICE_BASIC_CENTS`, `ADMIN_PRICE_POSE_PACK_CENTS` | opcional (padrão `200`, `200`) | preço dos outros admins, em centavos; abaixo de 200 vale 200 |
+| `ADMIN_PRICE_BASIC_CENTS`, `ADMIN_PRICE_POSE_PACK_CENTS` | opcional (padrão `500`, `500`) | preço dos outros admins, em centavos; abaixo de 500 vale 500 |
 | `SQUARECLOUD_BLOB_API_KEY` | a chave do Blob | https://squarecloud.app/account/security → chave com escopos `blob:read` e `blob:write`, **sem** restringir a aplicações (o Square recusa blob + restrição) |
 
 Já estão no `.env` do zip (não precisa mexer): `DATABASE_CERT_PATH=./certs/postgres.pem`, `APP_URL`, `APP_SECRET`, `MP_PUBLIC_KEY`, `PAYMENT_PROVIDER=mercadopago`, SSO, preços e limites.

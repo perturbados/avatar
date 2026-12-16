@@ -46,8 +46,8 @@ const schema = z.object({
   /** Teto diário de pedidos grátis do dono (protege o gasto com a OpenAI se a sessão dele vazar). */
   ADMIN_FREE_DAILY_LIMIT: z.coerce.number().int().min(0).default(20),
   /** Preços para admins (centavos); abaixo de R$ 2 vale R$ 2. O papel de admin é confirmado em tempo real no admin-perturbados. */
-  ADMIN_PRICE_BASIC_CENTS: z.coerce.number().int().default(200).transform((v) => Math.max(200, v)),
-  ADMIN_PRICE_POSE_PACK_CENTS: z.coerce.number().int().default(200).transform((v) => Math.max(200, v)),
+  ADMIN_PRICE_BASIC_CENTS: z.coerce.number().int().default(500).transform((v) => Math.max(500, v)),
+  ADMIN_PRICE_POSE_PACK_CENTS: z.coerce.number().int().default(500).transform((v) => Math.max(500, v)),
 
   PAYMENT_PROVIDER: z.enum(["mock", "mercadopago"]).default("mock"),
   MP_ACCESS_TOKEN: z.string().optional(),

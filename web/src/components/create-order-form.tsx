@@ -22,7 +22,7 @@ export function CreateOrderForm({
   maxMb,
 }: {
   price: number;
-  /** Preço para admins (mínimo de R$ 2); o dono do projeto ainda pode gerar sem pagar. */
+  /** Preço para admins (mínimo de R$ 5); o dono do projeto ainda pode gerar sem pagar. */
   adminPrice: number;
   maxMb: number;
 }) {
@@ -171,6 +171,9 @@ export function CreateOrderForm({
             <span className="font-medium">{PACKAGE_INFO.basic.label}</span>
             <span className={cn("font-heading text-xs", free && "line-through opacity-50")}>{formatBRL(price)}</span>
           </div>
+          {isAdmin && (
+            <p className="mt-1 text-xs text-muted-foreground">Preço de admin. Clientes pagam {formatBRL(basePrice)}.</p>
+          )}
           <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
             {PACKAGE_INFO.basic.bullets.map((b) => (
               <li key={b}>· {b}</li>

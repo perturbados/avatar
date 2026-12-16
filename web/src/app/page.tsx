@@ -6,6 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { PACKAGE_INFO, formatBRL } from "@/lib/catalog";
+import { adminPrices, getUser } from "@/lib/auth";
+import { env } from "@/lib/env";
 import { LowPolyFigure } from "@/components/lowpoly-figure";
 
 
@@ -28,8 +30,13 @@ const FAQ = [
 export default async function Home() {
   // preços vêm do ambiente em tempo de execução (o mesmo container serve vários preços)
   await connection();
-  const PRICE = Number(process.env.PRICE_BASIC_CENTS || 1490);
-  const POSE_PACK = { size: Number(process.env.POSE_PACK_SIZE || 5), price: Number(process.env.PRICE_POSE_PACK_CENTS || 990) };
+  const e = env();
+  // admin vê o preço que vai pagar de fato (o mesmo da tela de criar e do pagamento)
+  const admin = !!(await getUser())?.is_admin;
+  const LIST_PRICE = e.PRICE_BASIC_CENTS;
+  const PRICE = admin ? adminPrices().basic : LIST_PRICE;
+  const POSE_PACK = { size: e.POSE_PACK_SIZE, price: admin ? adminPrices().pose_pack : e.PRICE_POSE_PACK_CENTS };
+  const adminNote = admin ? ` (preço de admin; clientes pagam ${formatBRL(LIST_PRICE)})` : "";
   return (
     <div className="mx-auto w-full max-w-6xl px-4">
       {/* Hero */}
@@ -54,7 +61,10 @@ export default async function Home() {
               Ver preço
             </Button>
           </div>
-          <p className="text-sm text-muted-foreground">{formatBRL(PRICE)} · personagem pronto em ~1 minuto</p>
+          <p className="text-sm text-muted-foreground">
+            {formatBRL(PRICE)}
+            {adminNote} · personagem pronto em ~1 minuto
+          </p>
         </div>
         <div className="grid grid-cols-3 gap-3">
           {(["a", "b", "c"] as const).map((v) => (
@@ -89,6 +99,7 @@ export default async function Home() {
           <CardHeader>
             <CardTitle>{PACKAGE_INFO.basic.label}</CardTitle>
             <CardDescription className="font-heading text-xl text-foreground">{formatBRL(PRICE)}</CardDescription>
+            {admin && <p className="text-xs text-muted-foreground">Preço de admin. Clientes pagam {formatBRL(LIST_PRICE)}.</p>}
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             <ul className="space-y-1.5">
