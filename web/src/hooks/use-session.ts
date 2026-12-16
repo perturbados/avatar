@@ -25,7 +25,9 @@ export function useSession(): Session {
   const [state, setState] = useState<Session>({ loading: true, user: null, loginUrl: null, logoutUrl: null });
   useEffect(() => {
     let alive = true;
-    fetch(`/api/me?redirect=${encodeURIComponent(window.location.href)}`, { cache: "no-store" })
+    // o login volta para a home (nunca para a página atual: numa página de pedido de outra conta daria
+    // "pedido não encontrado"); quem quer outro destino usa loginTo()
+    fetch("/api/me", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => alive && setState({ loading: false, user: d.user, loginUrl: d.login_url, logoutUrl: d.logout_url }))
       .catch(() => alive && setState((s) => ({ ...s, loading: false })));
@@ -34,6 +36,14 @@ export function useSession(): Session {
     };
   }, []);
   return state;
+}
+
+/** Link de login que volta para `path` deste site (ex.: "/criar" quando a pessoa clicou para criar). */
+export function loginTo(loginUrl: string | null, path: string) {
+  if (!loginUrl) return null;
+  const u = new URL(loginUrl);
+  u.searchParams.set("redirect", new URL(path, window.location.origin).toString());
+  return u.toString();
 }
 
 export async function logout(logoutUrl: string | null) {

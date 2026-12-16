@@ -12,7 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useSession } from "@/hooks/use-session";
+import { loginTo, useSession } from "@/hooks/use-session";
 import { ORDER_NAME_MAX_CHARS, PACKAGE_INFO, formatBRL } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
 
@@ -91,7 +91,7 @@ export function CreateOrderForm({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Button nativeButton={false} render={<a href={session.loginUrl ?? "#"} />}>
+          <Button nativeButton={false} render={<a href={loginTo(session.loginUrl, "/criar") ?? "#"} />}>
             <LogIn data-icon="inline-start" /> Entrar ou criar conta
           </Button>
         </CardContent>
