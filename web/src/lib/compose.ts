@@ -86,6 +86,90 @@ function isCroppedAtBottom(img: PNG, box: Box) {
   return widest / box.w >= 0.35;
 }
 
+/** Pixels pelo menos meio opacos de `img` (1 = corpo). */
+function solidOf(img: PNG) {
+  const n = img.width * img.height;
+  const solid = new Uint8Array(n);
+  for (let i = 0; i < n; i++) solid[i] = img.data[i * 4 + 3] >= 128 ? 1 : 0;
+  return solid;
+}
+
+/** Cresce (`grow` > 0) ou encolhe (`grow` < 0) a área marcada em |grow| px (vizinhança quadrada). */
+function morph(mask: Uint8Array, W: number, H: number, grow: number) {
+  const r = Math.abs(grow);
+  const want = grow > 0 ? 1 : 0; // crescer: basta um vizinho marcado; encolher: basta um vizinho vazio
+  let cur = mask;
+  for (const [dx, dy] of [
+    [1, 0],
+    [0, 1],
+  ]) {
+    const out = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        let v = cur[y * W + x];
+        for (let d = -r; d <= r && v !== want; d++) {
+          const nx = x + dx * d;
+          const ny = y + dy * d;
+          // fora da imagem não conta: corpo cortado na borda de baixo continua colado nela
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          if (cur[ny * W + nx] === want) v = want;
+        }
+        out[y * W + x] = v;
+      }
+    }
+    cur = out;
+  }
+  return cur;
+}
+
+/**
+ * Tira do recorte a névoa/sombra/borda clara semitransparente que às vezes vem em volta do corpo (vira um
+ * contorno de PNG na imagem). O último pixel da borda também sai (costuma vir manchado da névoa) e é refeito:
+ * fica o miolo do corpo e uma faixa de 2 px em volta, semitransparente, com a cor do corpo ao lado.
+ * O fundo encaixado foi gerado por baixo dessa borda (ver CANVAS_ERODE_PX), então nada fica descoberto.
+ */
+function dropHaze(img: PNG) {
+  const { width: W, height: H, data } = img;
+  const core = morph(solidOf(img), W, H, -1);
+  const keep = morph(core, W, H, 2);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      if (!keep[p]) {
+        data[p * 4 + 3] = 0;
+        continue;
+      }
+      if (core[p]) continue;
+      let r = 0,
+        g = 0,
+        b = 0,
+        n = 0;
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H || !core[ny * W + nx]) continue;
+          const q = (ny * W + nx) * 4;
+          r += data[q];
+          g += data[q + 1];
+          b += data[q + 2];
+          n++;
+        }
+      }
+      if (!n) {
+        data[p * 4 + 3] = 0;
+        continue;
+      }
+      data[p * 4] = Math.round(r / n);
+      data[p * 4 + 1] = Math.round(g / n);
+      data[p * 4 + 2] = Math.round(b / n);
+      // borda suave: mantém a opacidade original, sem passar de 85% (o pixel de fora mistura com o fundo)
+      data[p * 4 + 3] = Math.min(data[p * 4 + 3], 217);
+    }
+  }
+  return img;
+}
+
 /**
  * Desenha o personagem em `target`, centralizado. Corpo inteiro: ~86% da altura, apoiado perto da base.
  * Enquadramento fechado (cortado embaixo): maior, encostado na borda de baixo, como num retrato.
@@ -96,7 +180,7 @@ function isCroppedAtBottom(img: PNG, box: Box) {
  */
 function drawCharacter(target: PNG, character: Buffer, onto: "opaque" | "transparent") {
   const bg = target;
-  const ch = PNG.sync.read(character);
+  const ch = dropHaze(PNG.sync.read(character));
   const box = visibleBox(ch);
   const cropped = isCroppedAtBottom(ch, box);
 
@@ -153,7 +237,28 @@ export function placeOnCanvas(character: Buffer, width: number, height: number):
   const canvas = new PNG({ width, height });
   canvas.data.fill(0);
   drawCharacter(canvas, character, "transparent");
+  hardenMask(canvas, CANVAS_ERODE_PX);
   return PNG.sync.write(canvas, { colorType: 6 });
+}
+
+/**
+ * Quanto a borda do personagem na tela da geração encolhe (px): a OpenAI desenha o fundo também por baixo
+ * dessa faixa, e a montagem final cobre com a borda original. Sem isso sobra uma linha entre os dois.
+ */
+const CANVAS_ERODE_PX = 3;
+
+/**
+ * Máscara só com "personagem" e "fundo", sem meio-termo: pixel pelo menos meio opaco vira opaco, o resto
+ * vira transparente (a OpenAI preenche). Depois encolhe a área opaca `erode` px. Assim névoa, sombra ou
+ * borda clara semitransparente do recorte não ficam "congeladas" na imagem como um contorno de PNG.
+ */
+function hardenMask(img: PNG, erode: number) {
+  const solid = morph(solidOf(img), img.width, img.height, -erode);
+  const { data } = img;
+  for (let i = 0; i < solid.length; i++) {
+    if (solid[i]) data[i * 4 + 3] = 255;
+    else data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = data[i * 4 + 3] = 0;
+  }
 }
 
 /** Largura e altura de um PNG (para conferir se a geração veio no tamanho pedido). */
@@ -162,9 +267,9 @@ export function pngSize(png: Buffer) {
   return { width: img.width, height: img.height };
 }
 
-/** Personagem para download: recortado rente (com uma margem) e com a opacidade arredondada. */
+/** Personagem para download: sem névoa em volta, recortado rente (com uma margem) e com a opacidade arredondada. */
 export function tidyCutout(character: Buffer): Buffer {
-  const ch = PNG.sync.read(character);
+  const ch = dropHaze(PNG.sync.read(character));
   const box = visibleBox(ch);
   const pad = 16;
   const x0 = Math.max(0, box.x - pad);
