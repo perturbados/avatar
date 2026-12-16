@@ -40,25 +40,31 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
     return data as PublicOrder;
   }, [id]);
 
-  // Atualização ao vivo: consulta a cada 2s enquanto o pedido está em andamento.
+  // Algo em andamento (pagamento, geração do personagem ou pose do seu jeito)? Então consulta de novo.
+  // Erro definitivo (sem login, sem acesso, não existe) para; erro passageiro (rede, 5xx) continua tentando.
+  const fatal = !!error && [401, 403, 404].includes(error.status);
+  const active =
+    !fatal &&
+    (!order || ["pending", "paid", "processing"].includes(order.status) || order.custom_poses.some((p) => p.status === "processing"));
+  const pending = order?.status === "pending";
+
+  // Atualização ao vivo: consulta a cada 2s enquanto houver algo em andamento. Volta a consultar sozinha
+  // quando algo novo começa (pose do seu jeito, gerar de novo), sem precisar recarregar a página.
   useEffect(() => {
+    if (!active) return;
     let timer: ReturnType<typeof setTimeout>;
     let alive = true;
     const tick = async () => {
-      const o = await load().catch(() => null);
-      if (!alive) return;
-      const active =
-        !o ||
-        ["pending", "paid", "processing"].includes(o.status) ||
-        o.custom_poses.some((p) => p.status === "processing");
-      if (active) timer = setTimeout(tick, o?.status === "pending" ? 3000 : 2000);
+      await load().catch(() => null);
+      if (alive) timer = setTimeout(tick, pending ? 3000 : 2000);
     };
-    tick();
+    timer = setTimeout(tick, order ? (pending ? 3000 : 2000) : 0);
     return () => {
       alive = false;
       clearTimeout(timer);
     };
-  }, [load]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reinicia só quando muda de ativo/parado ou de pendente
+  }, [active, pending, load]);
 
   if (error?.status === 401) {
     return (
