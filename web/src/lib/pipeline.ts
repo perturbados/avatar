@@ -1,157 +1,155 @@
 import "server-only";
-import { z } from "zod";
+import crypto from "node:crypto";
 import { env } from "@/lib/env";
-import { POSES, STAGES, STYLES, type Pose, type Stage, type Style } from "@/lib/catalog";
-import type { Order } from "@/lib/db/orders";
+import { STAGE_LABEL, type Outfit, type Pose, type Stage } from "@/lib/catalog";
+import type { Order, Outputs } from "@/lib/db/orders";
+import { GenerationError, generateCustomPose, generatePose, generateSheet } from "@/lib/generator";
+import { renderMockPng } from "@/lib/mock-assets";
 import { keys, storage } from "@/lib/storage";
-import { signPipelineBody } from "@/lib/signature";
-import { buildMockGlb, renderPosePng } from "@/lib/mock-assets";
 
-/** Implementação do lado da aplicação de docs/contrato-pipeline.md. */
+/**
+ * Execução da geração dentro do próprio servidor (não precisa de GPU: as imagens vêm da API da OpenAI).
+ *
+ * Cada processo tem um WORKER_ID. Se o servidor reiniciar no meio de uma geração, a varredura
+ * (orders-service.sweep) encontra o trabalho com outro WORKER_ID e trata como falha interna:
+ * o pedido tenta de novo sozinho e a pose personalizada devolve o crédito.
+ */
+/**
+ * Estado do processo guardado em globalThis: o Next carrega este módulo mais de uma vez (rotas da API e
+ * jobs de fundo em bundles diferentes), e cada cópia precisa ver o MESMO id, fila e lista de trabalhos.
+ */
+const g = globalThis as unknown as {
+  __retroWorker?: { id: string; active: number; waiting: (() => void)[]; running: Set<string> };
+};
+const proc = (g.__retroWorker ??= { id: crypto.randomBytes(6).toString("hex"), active: 0, waiting: [], running: new Set() });
+export const WORKER_ID = proc.id;
 
-export type PipelineJob = {
-  order_id: string;
-  attempt: number;
-  input_image_url: string;
-  styles: Style[];
-  poses: Pose[];
-  callback_url: string;
-  uploads: Partial<Record<Style, { glb: string; poses: Partial<Record<Pose, string>> }>>;
+export type JobHooks = {
+  /** false quando esta tentativa já foi substituída por outra: o trabalho para antes da próxima imagem. */
+  isCurrent(): Promise<boolean>;
+  progress(stage: Stage, progress: number, message?: string): Promise<void>;
+  completed(outputs: Outputs, timings: Record<string, number>): Promise<void>;
+  failed(reason: GenerationError["reason"], error: string): Promise<void>;
 };
 
-const URL_TTL = 2 * 60 * 60; // 2h, conforme o contrato
+// ---------------- fila de chamadas à API ----------------
 
-export async function buildJob(order: Order): Promise<PipelineJob> {
-  if (!order.input_key) throw new Error("pedido sem foto de entrada");
-  const st = await storage();
-  const uploads: PipelineJob["uploads"] = {};
-  for (const style of order.styles) {
-    const poses: Partial<Record<Pose, string>> = {};
-    for (const pose of order.poses) {
-      poses[pose] = await st.presignPut(keys.pose(order.id, order.attempt, style, pose), "image/png", URL_TTL);
-    }
-    uploads[style] = { glb: await st.presignPut(keys.glb(order.id, order.attempt, style), "model/gltf-binary", URL_TTL), poses };
+/** Limita quantas imagens são geradas ao mesmo tempo no processo inteiro (todas as pessoas juntas). */
+async function limited<T>(fn: () => Promise<T>): Promise<T> {
+  if (proc.active >= env().OPENAI_CONCURRENCY) await new Promise<void>((r) => proc.waiting.push(r));
+  proc.active++;
+  console.info(`[pipeline] chamada iniciada (${proc.active} em andamento, ${proc.waiting.length} na fila)`);
+  try {
+    return await fn();
+  } finally {
+    proc.active--;
+    proc.waiting.shift()?.();
   }
-  return {
-    order_id: order.id,
-    attempt: order.attempt,
-    input_image_url: await st.presignGet(order.input_key, URL_TTL),
-    styles: order.styles,
-    poses: order.poses,
-    callback_url: `${env().APP_URL}/api/webhooks/pipeline`,
-    uploads,
-  };
 }
-
-/** Envia o job ao Modal (ou ao simulador). Retorna o call_id. */
-export async function submitJob(job: PipelineJob): Promise<string> {
-  const e = env();
-  if (e.PIPELINE_DRIVER === "mock") {
-    void runMockPipeline(job).catch((err) => console.error("[pipeline:mock] erro", err));
-    return `mock-${job.order_id}-a${job.attempt}`;
-  }
-  const res = await fetch(e.MODAL_SUBMIT_URL!, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${e.PIPELINE_SHARED_SECRET}`, "Content-Type": "application/json" },
-    body: JSON.stringify(job),
-    signal: AbortSignal.timeout(30_000),
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`Modal submit ${res.status}: ${text.slice(0, 500)}`);
-  const { call_id } = JSON.parse(text) as { call_id: string };
-  return call_id;
-}
-
-// ---------------- callbacks ----------------
-
-const base = { order_id: z.string().uuid(), attempt: z.number().int().positive() };
-export const callbackSchema = z.discriminatedUnion("event", [
-  z.object({
-    ...base,
-    event: z.literal("progress"),
-    stage: z.enum(STAGES),
-    style: z.enum(STYLES).nullish(),
-    progress: z.number().min(0).max(1),
-    message: z.string().max(300).nullish(),
-  }),
-  z.object({
-    ...base,
-    event: z.literal("completed"),
-    outputs: z.partialRecord(z.enum(STYLES), z.object({ glb: z.boolean(), poses: z.array(z.enum(POSES)) })),
-    timings: z.record(z.string(), z.number()).optional(),
-  }),
-  z.object({
-    ...base,
-    event: z.literal("failed"),
-    reason: z.enum(["moderation", "invalid_input", "internal"]),
-    error: z.string().max(4000).default(""),
-  }),
-]);
-export type PipelineCallback = z.infer<typeof callbackSchema>;
-
-// ---------------- simulador (PIPELINE_DRIVER=mock) ----------------
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const mock = () => env().PIPELINE_DRIVER === "mock";
+const mockDelay = () => sleep(Number(process.env.MOCK_PIPELINE_STEP_MS ?? 1200));
 
-/** Faz exatamente o que o Modal faz pelo contrato: lê a entrada, envia PUTs e callbacks assinados. */
-async function runMockPipeline(job: PipelineJob) {
-  const secret = env().PIPELINE_SHARED_SECRET;
-  const step = Number(process.env.MOCK_PIPELINE_STEP_MS ?? 1200);
-  const callback = async (payload: Record<string, unknown>) => {
-    const body = JSON.stringify({ order_id: job.order_id, attempt: job.attempt, ...payload });
-    for (let i = 0; i < 3; i++) {
-      try {
-        const r = await fetch(job.callback_url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Signature": signPipelineBody(secret, body) },
-          body,
-        });
-        if (r.ok || (r.status >= 400 && r.status < 500)) return;
-      } catch {
-        /* tenta de novo */
+const running = proc.running;
+
+// ---------------- personagem (ficha + poses do pacote) ----------------
+
+class Superseded extends Error {}
+
+/** Inicia a geração em segundo plano e devolve o identificador do trabalho. */
+export function startCharacterJob(order: Order, hooks: JobHooks): string {
+  const callId = `${env().PIPELINE_DRIVER}-${WORKER_ID}-${order.id}-a${order.attempt}`;
+  if (running.has(callId)) return callId;
+  running.add(callId);
+  void runCharacterJob(order, hooks)
+    .catch(async (err) => {
+      if (err instanceof Superseded) {
+        console.info(`[pipeline] pedido ${order.id} a${order.attempt} substituído por outra tentativa: interrompido`);
+        return;
       }
-      await sleep(500 * 2 ** i);
-    }
-  };
-  const put = async (url: string, body: Buffer, ct: string) => {
-    const r = await fetch(url, { method: "PUT", headers: { "Content-Type": ct }, body: new Uint8Array(body) });
-    if (!r.ok) throw new Error(`PUT ${r.status}`);
-  };
+      const ge = err instanceof GenerationError ? err : new GenerationError("internal", String(err));
+      console.error(`[pipeline] pedido ${order.id} a${order.attempt} falhou (${ge.reason}): ${ge.message}`);
+      await hooks.failed(ge.reason, ge.message).catch((e) => console.error("[pipeline] erro ao registrar falha", e));
+    })
+    .finally(() => running.delete(callId));
+  return callId;
+}
 
-  try {
-    const input = await fetch(job.input_image_url);
-    if (!input.ok) {
-      await callback({ event: "failed", reason: "invalid_input", error: `entrada inacessível (${input.status})` });
-      return;
-    }
-    const plan: [Stage, number, string][] = [
-      ["moderation", 0.05, "Verificando a foto"],
-      ["standardize", 0.2, "Padronizando em A-Pose"],
-      ["mesh", 0.4, "Gerando a malha 3D"],
-      ["rig", 0.5, "Colocando o esqueleto"],
-    ];
-    for (const [stage, progress, message] of plan) {
-      await callback({ event: "progress", stage, progress, message });
-      await sleep(step);
-    }
-    const per = 0.45 / job.styles.length;
-    for (const [i, style] of job.styles.entries()) {
-      const label = style === "xbox360" ? "Xbox 360" : style.toUpperCase();
-      await callback({ event: "progress", stage: "stylize", style, progress: 0.5 + per * i, message: `Aplicando estilo ${label}` });
-      await sleep(step);
-      await callback({ event: "progress", stage: "render", style, progress: 0.5 + per * (i + 0.5), message: `Fotografando as poses ${label}` });
-      const up = job.uploads[style]!;
-      await put(up.glb, buildMockGlb(style), "model/gltf-binary");
-      for (const pose of job.poses) await put(up.poses[pose]!, renderPosePng(style, pose), "image/png");
-      await sleep(step);
-    }
-    await callback({ event: "progress", stage: "upload", progress: 0.98, message: "Salvando os arquivos" });
-    await callback({
-      event: "completed",
-      outputs: Object.fromEntries(job.styles.map((s) => [s, { glb: true, poses: job.poses }])),
-      timings: { mock: (plan.length + job.styles.length * 2) * step / 1000 },
-    });
-  } catch (err) {
-    await callback({ event: "failed", reason: "internal", error: String(err) });
+async function runCharacterJob(order: Order, hooks: JobHooks) {
+  const t0 = Date.now();
+  const st = await storage();
+  if (!order.input_key) throw new GenerationError("invalid_input", "pedido sem foto de entrada");
+  const photo = await st.get(order.input_key);
+  if (!photo) throw new GenerationError("invalid_input", "foto de entrada não encontrada no storage");
+  const ext = order.input_key.split(".").pop() ?? "jpg";
+
+  const abortIfReplaced = async () => {
+    if (!(await hooks.isCurrent())) throw new Superseded();
+  };
+  await hooks.progress("sheet", 0.05, STAGE_LABEL.sheet);
+  let sheet: Buffer;
+  if (mock()) {
+    await mockDelay();
+    sheet = renderMockPng("sheet");
+  } else {
+    sheet = await limited(() => generateSheet(photo, ext, (order.outfit ?? "auto") as Outfit));
   }
+  await abortIfReplaced();
+  await st.put(keys.sheet(order.id, order.attempt), sheet, "image/png");
+  const tSheet = Date.now() - t0;
+
+  const total = order.poses.length;
+  let done = 0;
+  await hooks.progress("poses", 0.35, `${STAGE_LABEL.poses} (0 de ${total})`);
+  await Promise.all(
+    order.poses.map(async (pose) => {
+      await abortIfReplaced();
+      let png: Buffer;
+      if (mock()) {
+        await mockDelay();
+        png = renderMockPng(pose);
+      } else {
+        png = await limited(() => generatePose(sheet, pose));
+      }
+      await st.put(keys.pose(order.id, order.attempt, pose), png, "image/png");
+      done++;
+      await hooks.progress("poses", 0.35 + (0.6 * done) / total, `${STAGE_LABEL.poses} (${done} de ${total})`);
+    }),
+  );
+
+  await hooks.progress("upload", 0.98, STAGE_LABEL.upload);
+  await hooks.completed({ sheet: true, poses: [...order.poses] as Pose[] }, { sheet_s: tSheet / 1000, total_s: (Date.now() - t0) / 1000 });
+}
+
+// ---------------- pose personalizada ----------------
+
+export type PoseHooks = {
+  completed(): Promise<void>;
+  failed(reason: GenerationError["reason"], error: string): Promise<void>;
+};
+
+export function startCustomPose(input: { orderId: string; requestId: string; sheetAttempt: number; prompt: string }, hooks: PoseHooks) {
+  if (running.has(input.requestId)) return;
+  running.add(input.requestId);
+  void (async () => {
+    const st = await storage();
+    const sheet = await st.get(keys.sheet(input.orderId, input.sheetAttempt));
+    if (!sheet) throw new GenerationError("internal", "ficha do personagem não encontrada");
+    let png: Buffer;
+    if (mock()) {
+      await mockDelay();
+      png = renderMockPng("custom");
+    } else {
+      png = await limited(() => generateCustomPose(sheet, input.prompt));
+    }
+    await st.put(keys.custom(input.orderId, input.requestId), png, "image/png");
+    await hooks.completed();
+  })()
+    .catch(async (err) => {
+      const ge = err instanceof GenerationError ? err : new GenerationError("internal", String(err));
+      console.error(`[pipeline] pose ${input.requestId} falhou (${ge.reason}): ${ge.message}`);
+      await hooks.failed(ge.reason, ge.message).catch((e) => console.error("[pipeline] erro ao registrar falha", e));
+    })
+    .finally(() => running.delete(input.requestId));
 }

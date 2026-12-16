@@ -1,3 +1,5 @@
+> **Obsoleto (dez/2026):** o app não usa mais o pipeline do Modal (SDXL + Blender). As imagens agora são geradas pela API da OpenAI dentro do próprio app (`web/src/lib/generator.ts` e `web/src/lib/pipeline.ts`). Este documento fica só como histórico.
+
 # Contrato: Aplicação (Next.js) ⇄ Pipeline de IA (Modal)
 
 Este documento é a fonte da verdade da integração entre `web/` (Next.js, front + API no mesmo processo)

@@ -1,8 +1,9 @@
 import "server-only";
 import { db } from "./client";
-import type { OrderStatus, PackageId, Pose, Stage, Style } from "@/lib/catalog";
+import type { OrderKind, OrderStatus, Outfit, PackageId, Pose, Stage } from "@/lib/catalog";
 
-export type StyleOutput = { glb: boolean; poses: Pose[] };
+/** Arquivos gerados por uma tentativa: a ficha do personagem e as poses do pacote. */
+export type Outputs = { sheet: boolean; poses: Pose[] };
 export type PaymentData = {
   method?: "pix" | "card";
   mp_payment_id?: string;
@@ -16,15 +17,22 @@ export type PaymentData = {
 
 export interface Order {
   id: string;
+  kind: OrderKind;
+  /** Compra de créditos: o personagem que recebe as poses. */
+  parent_id: string | null;
   /** ID do usuário no SSO (claims.sub). */
   user_id: string;
   email: string;
   /** Admin que liberou o pedido sem pagamento (null = pedido pago). */
   granted_by: string | null;
   status: OrderStatus;
-  package: PackageId;
-  styles: Style[];
+  package: PackageId | "credits";
+  outfit: Outfit | null;
   poses: Pose[];
+  /** Poses personalizadas incluídas no pacote. */
+  pose_credits: number;
+  /** Compra de créditos: quantas poses foram compradas. */
+  credits_qty: number;
   amount_cents: number;
   payment_provider: string;
   payment_id: string | null;
@@ -34,10 +42,9 @@ export interface Order {
   regen_used: number;
   pipeline_call_id: string | null;
   stage: Stage | null;
-  stage_style: Style | null;
   progress: number;
   stage_message: string | null;
-  outputs: Partial<Record<Style, StyleOutput>> | null;
+  outputs: Outputs | null;
   /** Tentativa cujos arquivos são os resultados atuais (os arquivos ficam em outputs/<id>/a<n>/). */
   result_attempt: number | null;
   failure_reason: string | null;
@@ -50,7 +57,24 @@ export interface Order {
   input_deleted_at: string | null;
 }
 
-const JSON_COLS = ["styles", "poses", "payment_data", "outputs"] as const;
+export interface PoseRequest {
+  id: string;
+  order_id: string;
+  user_id: string;
+  prompt: string;
+  status: "processing" | "completed" | "failed";
+  /** Tentativa cuja ficha foi usada como referência. */
+  sheet_attempt: number;
+  /** Processo que está gerando (detecta reinício do servidor no meio da geração). */
+  worker_id: string | null;
+  failure_reason: string | null;
+  error_log: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+const JSON_COLS = ["poses", "payment_data", "outputs"] as const;
 const DATE_COLS = ["created_at", "updated_at", "paid_at", "dispatched_at", "completed_at", "input_deleted_at"] as const;
 
 function hydrate(row: Record<string, unknown>): Order {
@@ -58,31 +82,46 @@ function hydrate(row: Record<string, unknown>): Order {
   for (const c of JSON_COLS) if (typeof o[c] === "string") o[c] = JSON.parse(o[c] as string);
   for (const c of DATE_COLS) if (o[c] instanceof Date) o[c] = (o[c] as Date).toISOString();
   o.id = String(o.id);
+  if (o.parent_id != null) o.parent_id = String(o.parent_id);
   o.progress = Number(o.progress ?? 0);
   return o as unknown as Order;
+}
+
+function hydratePose(row: Record<string, unknown>): PoseRequest {
+  const o = { ...row } as Record<string, unknown>;
+  for (const c of ["created_at", "updated_at", "completed_at"]) if (o[c] instanceof Date) o[c] = (o[c] as Date).toISOString();
+  o.id = String(o.id);
+  o.order_id = String(o.order_id);
+  return o as unknown as PoseRequest;
 }
 
 const now = () => new Date().toISOString();
 
 export async function createOrder(input: {
   id: string;
+  kind: OrderKind;
+  parent_id?: string | null;
   user_id: string;
   email: string;
   granted_by?: string | null;
-  package: PackageId;
-  styles: Style[];
+  package: Order["package"];
+  outfit?: Outfit | null;
   poses: Pose[];
+  pose_credits?: number;
+  credits_qty?: number;
   amount_cents: number;
   payment_provider: string;
-  input_key: string;
+  input_key?: string | null;
 }) {
   const d = await db();
   const t = now();
   await d.run(
-    `insert into orders (id, user_id, email, granted_by, status, package, styles, poses, amount_cents, payment_provider, input_key, created_at, updated_at)
-     values (?, ?, ?, ?, 'pending', ?, ?j, ?j, ?, ?, ?, ?, ?)`,
-    [input.id, input.user_id, input.email, input.granted_by ?? null, input.package, JSON.stringify(input.styles), JSON.stringify(input.poses),
-      input.amount_cents, input.payment_provider, input.input_key, t, t],
+    `insert into orders (id, kind, parent_id, user_id, email, granted_by, status, package, outfit, poses, pose_credits, credits_qty,
+       amount_cents, payment_provider, input_key, created_at, updated_at)
+     values (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?j, ?, ?, ?, ?, ?, ?, ?)`,
+    [input.id, input.kind, input.parent_id ?? null, input.user_id, input.email, input.granted_by ?? null, input.package,
+      input.outfit ?? null, JSON.stringify(input.poses), input.pose_credits ?? 0, input.credits_qty ?? 0,
+      input.amount_cents, input.payment_provider, input.input_key ?? null, t, t],
   );
   return (await getOrder(input.id))!;
 }
@@ -100,7 +139,7 @@ export async function setPaymentData(id: string, data: PaymentData) {
 
 /**
  * Marca como pago de forma atômica. Só o primeiro webhook vence (status precisa ser 'pending'),
- * e o payment_id é único: o mesmo pagamento nunca dispara duas GPUs.
+ * e o payment_id é único: o mesmo pagamento nunca dispara duas gerações.
  */
 export async function markPaid(id: string, paymentId: string) {
   const d = await db();
@@ -117,6 +156,17 @@ export async function markPaid(id: string, paymentId: string) {
   }
 }
 
+/** Compra de créditos paga: os créditos passam a valer pelo status (ver creditBalance). */
+export async function completeCreditsOrder(id: string) {
+  const d = await db();
+  const t = now();
+  const n = await d.run(
+    `update orders set status = 'completed', completed_at = ?, updated_at = ? where id = ? and kind = 'credits' and status = 'paid'`,
+    [t, t, id],
+  );
+  return n === 1;
+}
+
 /**
  * Reserva uma nova tentativa (attempt + 1) e coloca o pedido em processamento.
  * `from` restringe os status de origem para evitar disparos concorrentes.
@@ -127,9 +177,9 @@ export async function beginAttempt(id: string, from: OrderStatus[], opts: { rege
   const placeholders = from.map(() => "?").join(",");
   const n = await d.run(
     `update orders set status = 'processing', attempt = attempt + 1, regen_used = regen_used + ?,
-       stage = null, stage_style = null, progress = 0, stage_message = 'Na fila da GPU', failure_reason = null,
+       stage = null, progress = 0, stage_message = 'Na fila', failure_reason = null,
        pipeline_call_id = null, dispatched_at = null, updated_at = ?
-     where id = ? and status in (${placeholders})`,
+     where id = ? and kind = 'character' and status in (${placeholders})`,
     [opts.regen ? 1 : 0, t, id, ...from],
   );
   return n === 1 ? getOrder(id) : null;
@@ -148,23 +198,23 @@ export async function markDispatched(id: string, attempt: number, callId: string
 export async function revertDispatch(id: string, attempt: number, error: string) {
   const d = await db();
   await d.run(
-    `update orders set status = 'paid', attempt = attempt - 1, error_log = ?, stage_message = 'Aguardando GPU', updated_at = ?
+    `update orders set status = 'paid', attempt = attempt - 1, error_log = ?, stage_message = 'Na fila', updated_at = ?
      where id = ? and attempt = ? and status = 'processing' and dispatched_at is null`,
     [error.slice(0, 2000), now(), id, attempt],
   );
 }
 
-export async function updateProgress(id: string, attempt: number, p: { stage: Stage; style?: Style | null; progress: number; message?: string | null }) {
+export async function updateProgress(id: string, attempt: number, p: { stage: Stage; progress: number; message?: string | null }) {
   const d = await db();
-  // progress só avança (callbacks podem chegar fora de ordem)
+  // progresso só avança (atualizações paralelas podem chegar fora de ordem)
   await d.run(
-    `update orders set stage = ?, stage_style = ?, progress = ?, stage_message = ?, updated_at = ?
+    `update orders set stage = ?, progress = ?, stage_message = ?, updated_at = ?
      where id = ? and attempt = ? and status = 'processing' and progress <= ?`,
-    [p.stage, p.style ?? null, p.progress, p.message ?? null, now(), id, attempt, p.progress],
+    [p.stage, p.progress, p.message ?? null, now(), id, attempt, p.progress],
   );
 }
 
-export async function markCompleted(id: string, attempt: number, outputs: Order["outputs"]) {
+export async function markCompleted(id: string, attempt: number, outputs: Outputs) {
   const d = await db();
   const t = now();
   const n = await d.run(
@@ -212,9 +262,13 @@ export async function markInputDeleted(id: string) {
   await d.run(`update orders set input_deleted_at = ? where id = ?`, [now(), id]);
 }
 
+/** Personagens do usuário (as compras de créditos aparecem dentro de cada personagem). */
 export async function listByUser(userId: string, limit = 50) {
   const d = await db();
-  const rows = await d.all(`select * from orders where user_id = ? order by created_at desc limit ${Number(limit)}`, [userId]);
+  const rows = await d.all(
+    `select * from orders where user_id = ? and kind = 'character' order by created_at desc limit ${Number(limit)}`,
+    [userId],
+  );
   return rows.map(hydrate);
 }
 
@@ -236,4 +290,86 @@ export async function countPendingSince(userId: string, sinceIso: string) {
     [userId, sinceIso],
   );
   return Number(rows[0]?.n ?? 0);
+}
+
+// ---------------- créditos e poses personalizadas ----------------
+
+/** Poses personalizadas que ainda podem ser geradas para este personagem. */
+export async function creditBalance(orderId: string) {
+  const d = await db();
+  const rows = await d.all<{ included: number | string; bought: number | string | null; used: number | string }>(
+    `select
+       (select pose_credits from orders where id = ?) as included,
+       (select coalesce(sum(credits_qty), 0) from orders where parent_id = ? and kind = 'credits' and status in ('paid','completed')) as bought,
+       (select count(*) from pose_requests where order_id = ? and status <> 'failed') as used`,
+    [orderId, orderId, orderId],
+  );
+  const r = rows[0];
+  if (!r) return 0;
+  return Math.max(0, Number(r.included ?? 0) + Number(r.bought ?? 0) - Number(r.used ?? 0));
+}
+
+export async function createPoseRequest(input: {
+  id: string;
+  order_id: string;
+  user_id: string;
+  prompt: string;
+  sheet_attempt: number;
+  worker_id: string;
+}) {
+  const d = await db();
+  const t = now();
+  await d.run(
+    `insert into pose_requests (id, order_id, user_id, prompt, status, sheet_attempt, worker_id, created_at, updated_at)
+     values (?, ?, ?, ?, 'processing', ?, ?, ?, ?)`,
+    [input.id, input.order_id, input.user_id, input.prompt, input.sheet_attempt, input.worker_id, t, t],
+  );
+}
+
+export async function getPoseRequest(id: string) {
+  const d = await db();
+  const rows = await d.all(`select * from pose_requests where id = ?`, [id]);
+  return rows[0] ? hydratePose(rows[0]) : null;
+}
+
+export async function listPoseRequests(orderId: string) {
+  const d = await db();
+  const rows = await d.all(`select * from pose_requests where order_id = ? order by created_at desc limit 200`, [orderId]);
+  return rows.map(hydratePose);
+}
+
+export async function listStalePoseRequests(updatedBefore: string, workerId: string) {
+  const d = await db();
+  const rows = await d.all(
+    `select * from pose_requests where status = 'processing' and (updated_at < ? or worker_id is null or worker_id <> ?)`,
+    [updatedBefore, workerId],
+  );
+  return rows.map(hydratePose);
+}
+
+export async function completePoseRequest(id: string) {
+  const d = await db();
+  const t = now();
+  const n = await d.run(
+    `update pose_requests set status = 'completed', completed_at = ?, updated_at = ? where id = ? and status = 'processing'`,
+    [t, t, id],
+  );
+  return n === 1;
+}
+
+/** Falha devolve o crédito automaticamente (pedidos com falha não contam no saldo). */
+export async function failPoseRequest(id: string, reason: string, error: string) {
+  const d = await db();
+  const n = await d.run(
+    `update pose_requests set status = 'failed', failure_reason = ?, error_log = ?, updated_at = ? where id = ? and status = 'processing'`,
+    [reason, error.slice(0, 4000), now(), id],
+  );
+  return n === 1;
+}
+
+/** Compras de créditos de um personagem (para mostrar o histórico e pagamentos pendentes). */
+export async function listCreditOrders(parentId: string) {
+  const d = await db();
+  const rows = await d.all(`select * from orders where parent_id = ? and kind = 'credits' order by created_at desc limit 50`, [parentId]);
+  return rows.map(hydrate);
 }

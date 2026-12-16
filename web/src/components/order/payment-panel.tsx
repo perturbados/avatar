@@ -26,8 +26,18 @@ async function pay(orderId: string, payload: unknown) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error ?? "Falha no pagamento.");
-  return data as { approved: boolean };
+  return data as { approved: boolean; payment?: { status?: string; status_detail?: string } };
 }
+
+const REJECTED: Record<string, string> = {
+  cc_rejected_insufficient_amount: "Cartão recusado: saldo insuficiente.",
+  cc_rejected_bad_filled_security_code: "Cartão recusado: código de segurança inválido.",
+  cc_rejected_bad_filled_date: "Cartão recusado: data de validade inválida.",
+  cc_rejected_bad_filled_other: "Cartão recusado: confira os dados do cartão.",
+  cc_rejected_call_for_authorize: "Cartão recusado: autorize o pagamento com o banco emissor.",
+  cc_rejected_high_risk: "Pagamento recusado pela análise de risco do Mercado Pago.",
+  cc_rejected_other_reason: "Cartão recusado pelo banco emissor.",
+};
 
 export function PaymentPanel({
   order,
@@ -51,6 +61,10 @@ export function PaymentPanel({
       const r = await pay(order.id, payload);
       if (r.approved) toast.success("Pagamento aprovado! Começando a gerar seu personagem.");
       await onChange();
+      if (!r.approved && r.payment?.status === "rejected") {
+        const msg = REJECTED[r.payment.status_detail ?? ""] ?? `Cartão recusado (${r.payment.status_detail ?? "sem detalhe"}).`;
+        throw new Error(msg);
+      }
     } catch (err) {
       toast.error((err as Error).message);
       throw err; // o Brick mostra o erro e libera o botão

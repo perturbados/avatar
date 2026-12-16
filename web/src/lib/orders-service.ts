@@ -1,21 +1,33 @@
 import "server-only";
 import crypto from "node:crypto";
 import { env } from "@/lib/env";
-import { PACKAGE_INFO, STAGE_LABEL, STYLES, type OrderStatus, type PackageId, type Pose, type Stage, type Style } from "@/lib/catalog";
+import {
+  CUSTOM_POSE_MAX_CHARS,
+  PACKAGE_INFO,
+  type OrderKind,
+  type OrderStatus,
+  type Outfit,
+  type PackageId,
+  type Pose,
+  type Stage,
+} from "@/lib/catalog";
 import * as repo from "@/lib/db/orders";
 import type { Order } from "@/lib/db/orders";
 import { PaymentInputError, payments } from "@/lib/payments";
-import { buildJob, submitJob, type PipelineCallback } from "@/lib/pipeline";
+import { WORKER_ID, startCharacterJob, startCustomPose, type JobHooks } from "@/lib/pipeline";
+import { isTextFlagged } from "@/lib/generator";
 import { keys, storage } from "@/lib/storage";
 import { alertOps, emailOrderCompleted, emailOrderFailed } from "@/lib/notify";
 import { confirmAdminRealtime, type SessionUser } from "@/lib/auth";
 
 /** Uma nova geração grátis por pedido concluído (reduz pedidos de reembolso). */
 export const FREE_REGENERATIONS = 1;
-/** Tentativas automáticas extras após falha interna (além dos retries do próprio Modal). */
+/** Tentativas automáticas extras após falha interna. */
 const AUTO_RETRIES = 1;
-/** Pedido em processamento sem notícias por este tempo é considerado travado. */
-const STUCK_AFTER_MS = 20 * 60_000; // orquestrador do Modal tem timeout de 15 min
+/** Geração sem notícias por este tempo é considerada travada (uma geração normal leva ~2 min). */
+const STUCK_AFTER_MS = 10 * 60_000;
+/** Poses personalizadas sendo geradas ao mesmo tempo por personagem. */
+const MAX_PARALLEL_CUSTOM = 3;
 
 export const ACCEPTED_IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
@@ -33,16 +45,31 @@ export function priceFor(pkg: PackageId) {
 }
 
 export class ForbiddenError extends Error {}
+/** Erro que o cliente pode ler (vira 409/422 na API). */
+export class UserError extends Error {}
+
+async function checkPendingLimit(user: SessionUser) {
+  const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+  if ((await repo.countPendingSince(user.id, hourAgo)) >= env().MAX_PENDING_ORDERS_PER_HOUR) {
+    throw new ForbiddenError("Muitos pedidos aguardando pagamento. Pague ou aguarde um pouco antes de criar outro.");
+  }
+}
+
+/** Admin pagando de verdade: preço simbólico para testar o Mercado Pago (papel confirmado em tempo real). */
+async function adminTestPrice(user: SessionUser) {
+  const price = env().ADMIN_TEST_PRICE_CENTS;
+  return price > 0 && user.is_admin && (await confirmAdminRealtime(user.id)) ? price : null;
+}
 
 /**
- * Cria o pedido. Cliente comum: gera a cobrança e aguarda o webhook.
+ * Cria o pedido do personagem. Cliente comum: gera a cobrança e aguarda o pagamento.
  * Admin com `free`: a autorização é refeita aqui no servidor (JWT + introspect em tempo real
- * + teto diário) e o pedido vai direto para a GPU, sem cobrança.
+ * + teto diário) e o pedido vai direto para a geração, sem cobrança.
  */
 export async function createOrder(input: {
   user: SessionUser;
   package: PackageId;
-  style?: Style;
+  outfit: Outfit;
   free: boolean;
   image: Buffer;
   imageExt: string;
@@ -56,28 +83,28 @@ export async function createOrder(input: {
     if ((await repo.countGrantsSince(user.id, since)) >= env().ADMIN_FREE_DAILY_LIMIT) {
       throw new ForbiddenError(`Limite de ${env().ADMIN_FREE_DAILY_LIMIT} gerações grátis em 24h atingido.`);
     }
+  } else {
+    await checkPendingLimit(user);
   }
-  if (!input.free) {
-    const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
-    if ((await repo.countPendingSince(user.id, hourAgo)) >= env().MAX_PENDING_ORDERS_PER_HOUR) {
-      throw new ForbiddenError("Muitos pedidos aguardando pagamento. Pague ou aguarde um pouco antes de criar outro.");
-    }
-  }
+  const testPrice = input.free ? null : await adminTestPrice(user);
+  const amount = input.free ? 0 : (testPrice ?? priceFor(input.package));
+
   const info = PACKAGE_INFO[input.package];
-  const styles: Style[] = info.allStyles ? [...STYLES] : [input.style ?? "ps1"];
   const id = crypto.randomUUID();
   const inputKey = keys.input(id, input.imageExt);
   const st = await storage();
   await st.put(inputKey, input.image, `image/${input.imageExt === "jpg" ? "jpeg" : input.imageExt}`);
   await repo.createOrder({
     id,
+    kind: "character",
     user_id: user.id,
     email: user.email,
     granted_by: input.free ? user.id : null,
     package: input.package,
-    styles,
+    outfit: input.outfit,
     poses: [...info.poses],
-    amount_cents: input.free ? 0 : priceFor(input.package),
+    pose_credits: info.credits,
+    amount_cents: amount,
     payment_provider: input.free ? "admin_grant" : payments().name,
     input_key: inputKey,
   });
@@ -88,7 +115,29 @@ export async function createOrder(input: {
     await dispatch(id, ["paid"]);
     return id;
   }
+  if (testPrice) await alertOps(`Admin ${user.email} (${user.id}) criou o pedido ${id} com preço de teste (${amount} centavos).`);
+  return id;
+}
 
+/** Compra de um pacote de poses extras para um personagem pronto. Gera um pedido próprio, pago à parte. */
+export async function createCreditsOrder(user: SessionUser, parent: Order) {
+  if (parent.kind !== "character" || parent.user_id !== user.id) throw new ForbiddenError("Só o dono do personagem pode comprar poses.");
+  if (!parent.result_attempt) throw new UserError("O personagem ainda não ficou pronto.");
+  await checkPendingLimit(user);
+  const testPrice = await adminTestPrice(user);
+  const id = crypto.randomUUID();
+  await repo.createOrder({
+    id,
+    kind: "credits",
+    parent_id: parent.id,
+    user_id: user.id,
+    email: user.email,
+    package: "credits",
+    poses: [],
+    credits_qty: env().POSE_PACK_SIZE,
+    amount_cents: testPrice ?? env().PRICE_POSE_PACK_CENTS,
+    payment_provider: payments().name,
+  });
   return id;
 }
 
@@ -98,7 +147,7 @@ export function canView(order: Order, user: SessionUser | null) {
 }
 
 /**
- * Recebe o formData do Payment Brick e cria o pagamento. Cartão aprovado já dispara a GPU;
+ * Recebe o formData do Payment Brick e cria o pagamento. Cartão aprovado já libera;
  * Pix fica pendente até o webhook.
  */
 export async function payOrder(order: Order, brickPayload: unknown) {
@@ -109,9 +158,9 @@ export async function payOrder(order: Order, brickPayload: unknown) {
   return r;
 }
 
-// ---------------- pagamento → GPU ----------------
+// ---------------- pagamento → geração ----------------
 
-/** Chamado pelo webhook de pagamento. Idempotente: só o primeiro webhook aprovado dispara a GPU. */
+/** Chamado pelo webhook de pagamento. Idempotente: só o primeiro webhook aprovado libera o pedido. */
 export async function onPaymentApproved(orderId: string, paymentId: string) {
   const won = await repo.markPaid(orderId, paymentId);
   if (!won) {
@@ -127,62 +176,50 @@ export async function onPaymentApproved(orderId: string, paymentId: string) {
     }
     return { dispatched: false };
   }
+  const order = await repo.getOrder(orderId);
+  if (order?.kind === "credits") {
+    await repo.completeCreditsOrder(orderId);
+    return { dispatched: false };
+  }
   await dispatch(orderId, ["paid"]);
   return { dispatched: true };
 }
 
-/** Reserva uma tentativa e envia ao pipeline. Em erro de rede volta para 'paid' (a varredura tenta de novo). */
+function characterHooks(orderId: string, attempt: number): JobHooks {
+  return {
+    async isCurrent() {
+      const o = await repo.getOrder(orderId);
+      return !!o && o.attempt === attempt && o.status === "processing";
+    },
+    progress: (stage: Stage, progress: number, message?: string) =>
+      repo.updateProgress(orderId, attempt, { stage, progress, message: message ?? null }),
+    async completed(outputs, timings) {
+      if (await repo.markCompleted(orderId, attempt, outputs)) {
+        console.info(`[pedido ${orderId}] concluído`, timings);
+        const order = await repo.getOrder(orderId);
+        // nova geração grátis não manda e-mail de novo
+        if (order && order.regen_used === 0) await emailOrderCompleted(order);
+      }
+    },
+    async failed(reason, error) {
+      if (await repo.markFailed(orderId, attempt, reason, error)) await handleFailure((await repo.getOrder(orderId))!);
+    },
+  };
+}
+
+/** Reserva uma tentativa e inicia a geração. Em erro volta para 'paid' (a varredura tenta de novo). */
 export async function dispatch(orderId: string, from: OrderStatus[], opts: { regen?: boolean } = {}) {
   const order = await repo.beginAttempt(orderId, from, opts);
   if (!order) return null;
   try {
-    const job = await buildJob(order);
-    const callId = await submitJob(job);
+    const callId = startCharacterJob(order, characterHooks(order.id, order.attempt));
     await repo.markDispatched(order.id, order.attempt, callId);
   } catch (err) {
-    console.error(`[pedido ${orderId}] falha ao disparar o pipeline`, err);
+    console.error(`[pedido ${orderId}] falha ao iniciar a geração`, err);
     await repo.revertDispatch(order.id, order.attempt, String(err));
-    await alertOps(`Falha ao disparar o pipeline do pedido ${orderId}: ${String(err).slice(0, 300)}`);
+    await alertOps(`Falha ao iniciar a geração do pedido ${orderId}: ${String(err).slice(0, 300)}`);
   }
   return order;
-}
-
-// ---------------- callbacks do pipeline ----------------
-
-export async function onPipelineCallback(cb: PipelineCallback) {
-  const order = await repo.getOrder(cb.order_id);
-  if (!order || order.attempt !== cb.attempt) return { ignored: true };
-
-  if (cb.event === "progress") {
-    await repo.updateProgress(order.id, cb.attempt, {
-      stage: cb.stage,
-      style: cb.style ?? null,
-      progress: cb.progress,
-      message: cb.message ?? STAGE_LABEL[cb.stage],
-    });
-    return { ok: true };
-  }
-
-  if (cb.event === "completed") {
-    const outputs: Order["outputs"] = {};
-    for (const style of order.styles) {
-      const o = cb.outputs[style];
-      if (!o?.glb) {
-        return onPipelineCallback({ ...cb, event: "failed", reason: "internal", error: `saída ausente para ${style}` });
-      }
-      outputs[style] = { glb: true, poses: o.poses.filter((p) => order.poses.includes(p)) };
-    }
-    if (await repo.markCompleted(order.id, cb.attempt, outputs)) {
-      if (cb.timings) console.info(`[pedido ${order.id}] concluído`, cb.timings);
-      await emailOrderCompleted(order);
-    }
-    return { ok: true };
-  }
-
-  // failed
-  if (!(await repo.markFailed(order.id, cb.attempt, cb.reason, cb.error))) return { ok: true };
-  await handleFailure((await repo.getOrder(order.id))!);
-  return { ok: true };
 }
 
 /** Falha interna: tenta mais uma vez sozinho. Falha definitiva: estorna, avisa o cliente e alerta você. */
@@ -220,33 +257,110 @@ async function handleFailure(order: Order) {
 
 export async function regenerate(orderId: string) {
   const order = await repo.getOrder(orderId);
-  if (!order) throw new Error("Pedido não encontrado.");
-  if (order.status !== "completed") throw new Error("Só é possível gerar de novo um pedido concluído.");
-  if (order.regen_used >= FREE_REGENERATIONS) throw new Error("A nova geração grátis já foi usada neste pedido.");
-  if (!order.input_key || order.input_deleted_at) throw new Error("A foto original já foi apagada (prazo de privacidade).");
+  if (!order || order.kind !== "character") throw new UserError("Pedido não encontrado.");
+  if (order.status !== "completed") throw new UserError("Só é possível gerar de novo um pedido concluído.");
+  if (order.regen_used >= FREE_REGENERATIONS) throw new UserError("A nova geração grátis já foi usada neste pedido.");
+  if (!order.input_key || order.input_deleted_at) throw new UserError("A foto original já foi apagada (prazo de privacidade).");
   const started = await dispatch(orderId, ["completed"], { regen: true });
-  if (!started) throw new Error("O pedido já está sendo processado.");
+  if (!started) throw new UserError("O pedido já está sendo processado.");
+}
+
+// ---------------- poses personalizadas ----------------
+
+/** Serializa o "confere saldo + registra pedido" por personagem (o app roda em uma instância só). */
+const locks = ((globalThis as unknown as { __retroLocks?: Map<string, Promise<unknown>> }).__retroLocks ??= new Map());
+function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = locks.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  locks.set(key, next);
+  const cleanup = () => {
+    if (locks.get(key) === next) locks.delete(key);
+  };
+  // trata os dois desfechos aqui; o erro continua chegando a quem chamou por `next`
+  next.then(cleanup, cleanup);
+  return next;
+}
+
+export async function requestCustomPose(order: Order, user: SessionUser, rawPrompt: string) {
+  if (order.kind !== "character" || order.user_id !== user.id) throw new ForbiddenError("Só o dono do personagem pode gerar poses.");
+  if (!order.result_attempt || !order.outputs?.sheet) throw new UserError("O personagem ainda não ficou pronto.");
+  if (order.status === "processing") throw new UserError("Espere a nova geração do personagem terminar.");
+  const prompt = rawPrompt.replace(/\s+/g, " ").trim();
+  if (prompt.length < 3) throw new UserError("Descreva a pose ou a cena.");
+  if (prompt.length > CUSTOM_POSE_MAX_CHARS) throw new UserError(`Use no máximo ${CUSTOM_POSE_MAX_CHARS} caracteres.`);
+  if (await isTextFlagged(prompt)) throw new UserError("Essa descrição não passou no nosso filtro de conteúdo. Tente outra cena.");
+
+  const id = await withLock(order.id, async () => {
+    const reqs = await repo.listPoseRequests(order.id);
+    const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
+    // pose barrada pela moderação devolve o crédito, mas custa para nós: limita as tentativas
+    if (reqs.filter((r) => r.failure_reason === "moderation" && r.created_at >= dayAgo).length >= 5) {
+      throw new UserError("Muitas descrições barradas pelo filtro de conteúdo hoje. Tente de novo amanhã.");
+    }
+    const pending = reqs.filter((r) => r.status === "processing").length;
+    if (pending >= MAX_PARALLEL_CUSTOM) throw new UserError(`Espere as poses em andamento terminarem (máximo de ${MAX_PARALLEL_CUSTOM} por vez).`);
+    if ((await repo.creditBalance(order.id)) < 1) throw new UserError("Você não tem mais poses disponíveis. Compre um pacote de poses.");
+    const reqId = crypto.randomUUID();
+    await repo.createPoseRequest({
+      id: reqId,
+      order_id: order.id,
+      user_id: user.id,
+      prompt,
+      sheet_attempt: order.result_attempt!,
+      worker_id: WORKER_ID,
+    });
+    return reqId;
+  });
+
+  startCustomPose(
+    { orderId: order.id, requestId: id, sheetAttempt: order.result_attempt, prompt },
+    {
+      async completed() {
+        await repo.completePoseRequest(id);
+      },
+      async failed(reason, error) {
+        if (await repo.failPoseRequest(id, reason, error)) {
+          if (reason === "internal") await alertOps(`Pose personalizada ${id} (pedido ${order.id}) falhou: ${error.slice(0, 300)}`);
+        }
+      },
+    },
+  );
+  return id;
 }
 
 // ---------------- visão pública do pedido ----------------
 
+type ImageLink = { url: string; download_url: string };
+
 export type PublicOrder = {
   id: string;
+  kind: OrderKind;
+  parent_id: string | null;
   status: Order["status"];
-  package: PackageId;
-  styles: Style[];
+  package: Order["package"];
+  outfit: Outfit | null;
   poses: Pose[];
+  credits_qty: number;
   amount_cents: number;
   email_masked: string;
   payment: Order["payment_data"];
   progress: number;
   stage: Stage | null;
-  stage_style: Style | null;
   stage_message: string | null;
   failure_reason: string | null;
   can_regenerate: boolean;
   is_regenerating: boolean;
-  results: Partial<Record<Style, { glb_url: string; glb_download_url: string; poses: { pose: Pose; url: string; download_url: string }[] }>> | null;
+  results: { sheet: ImageLink; poses: (ImageLink & { pose: Pose })[] } | null;
+  custom_poses: {
+    id: string;
+    prompt: string;
+    status: repo.PoseRequest["status"];
+    failure_reason: string | null;
+    image: ImageLink | null;
+    created_at: string;
+  }[];
+  credits_balance: number;
+  pose_pack: { size: number; price_cents: number };
   mock_payment: boolean;
   free_grant: boolean;
   is_owner: boolean;
@@ -260,51 +374,70 @@ function maskEmail(e: string) {
 }
 
 /** O que o navegador pode ver: sem logs internos e com URLs assinadas de curta duração. */
-export async function toPublic(order: Order, viewer?: SessionUser | null): Promise<PublicOrder> {
+export async function toPublic(order: Order, viewer?: SessionUser | null, opts: { details?: boolean } = { details: true }): Promise<PublicOrder> {
+  const st = await storage();
+  const ttl = 6 * 60 * 60;
+  const link = async (key: string, downloadName: string): Promise<ImageLink> => ({
+    url: await st.presignGet(key, ttl),
+    download_url: await st.presignGet(key, ttl, { downloadName }),
+  });
+
   let results: PublicOrder["results"] = null;
   // Durante uma nova geração os arquivos anteriores continuam visíveis.
-  const shownAttempt = order.result_attempt ?? 0;
-  if (order.outputs && shownAttempt > 0) {
-    const st = await storage();
-    const ttl = 6 * 60 * 60;
-    results = {};
-    for (const [style, out] of Object.entries(order.outputs) as [Style, NonNullable<Order["outputs"]>[Style]][]) {
-      if (!out) continue;
-      const glbKey = keys.glb(order.id, shownAttempt, style);
-      results[style] = {
-        glb_url: await st.presignGet(glbKey, ttl),
-        glb_download_url: await st.presignGet(glbKey, ttl, { downloadName: `personagem-${style}.glb` }),
-        poses: await Promise.all(
-          out.poses.map(async (pose) => {
-            const k = keys.pose(order.id, shownAttempt, style, pose);
-            return {
-              pose,
-              url: await st.presignGet(k, ttl),
-              download_url: await st.presignGet(k, ttl, { downloadName: `${style}-${pose}.png` }),
-            };
-          }),
-        ),
-      };
-    }
+  const shown = order.result_attempt ?? 0;
+  if (order.kind === "character" && order.outputs?.sheet && shown > 0) {
+    results = {
+      sheet: await link(keys.sheet(order.id, shown), "personagem.png"),
+      poses: await Promise.all(
+        order.outputs.poses.map(async (pose) => ({ pose, ...(await link(keys.pose(order.id, shown, pose), `pose-${pose}.png`)) })),
+      ),
+    };
   }
+
+  let custom: PublicOrder["custom_poses"] = [];
+  let balance = 0;
+  if (order.kind === "character" && opts.details) {
+    const reqs = await repo.listPoseRequests(order.id);
+    custom = await Promise.all(
+      reqs.map(async (r) => ({
+        id: r.id,
+        prompt: r.prompt,
+        status: r.status,
+        failure_reason: r.failure_reason,
+        image: r.status === "completed" ? await link(keys.custom(order.id, r.id), `pose-${r.id.slice(0, 8)}.png`) : null,
+        created_at: r.created_at,
+      })),
+    );
+    balance = await repo.creditBalance(order.id);
+  }
+
   return {
     id: order.id,
+    kind: order.kind,
+    parent_id: order.parent_id,
     status: order.status,
     package: order.package,
-    styles: order.styles,
+    outfit: order.outfit,
     poses: order.poses,
+    credits_qty: order.credits_qty,
     amount_cents: order.amount_cents,
     email_masked: maskEmail(order.email),
     payment: order.status === "pending" ? order.payment_data : null,
     progress: order.progress,
     stage: order.stage,
-    stage_style: order.stage_style,
     stage_message: order.stage_message,
     failure_reason: order.failure_reason,
     can_regenerate:
-      order.status === "completed" && order.regen_used < FREE_REGENERATIONS && !!order.input_key && !order.input_deleted_at,
+      order.kind === "character" &&
+      order.status === "completed" &&
+      order.regen_used < FREE_REGENERATIONS &&
+      !!order.input_key &&
+      !order.input_deleted_at,
     is_regenerating: order.status === "processing" && order.regen_used > 0,
     results,
+    custom_poses: custom,
+    credits_balance: balance,
+    pose_pack: { size: env().POSE_PACK_SIZE, price_cents: env().PRICE_POSE_PACK_CENTS },
     mock_payment: order.payment_provider === "mock",
     free_grant: !!order.granted_by,
     is_owner: viewer?.id === order.user_id,
@@ -315,19 +448,32 @@ export async function toPublic(order: Order, viewer?: SessionUser | null): Promi
 
 // ---------------- jobs de fundo ----------------
 
-/** Reenvia pedidos pagos que não chegaram ao pipeline e encerra os travados. */
+/** Reenvia pedidos pagos que não começaram, encerra os travados e devolve créditos de poses travadas. */
 export async function sweep() {
   const now = Date.now();
   const retryBefore = new Date(now - 60_000).toISOString();
   for (const o of await repo.listOrders(`status = 'paid' and updated_at < ?`, [retryBefore])) {
-    console.info(`[varredura] redisparando pedido ${o.id}`);
+    if (o.kind === "credits") {
+      await repo.completeCreditsOrder(o.id);
+      continue;
+    }
+    console.info(`[varredura] reiniciando pedido ${o.id}`);
     await dispatch(o.id, ["paid"]);
   }
+
+  // Travado: sem notícias há muito tempo, ou iniciado por um processo que já não existe (servidor reiniciou).
   const stuckBefore = new Date(now - STUCK_AFTER_MS).toISOString();
-  for (const o of await repo.listOrders(`status = 'processing' and updated_at < ?`, [stuckBefore])) {
-    if (await repo.markFailed(o.id, o.attempt, "internal", "sem resposta do pipeline (timeout da aplicação)")) {
+  for (const o of await repo.listOrders(`status = 'processing'`, [], 200)) {
+    const orphan = !!o.pipeline_call_id && !o.pipeline_call_id.includes(`-${WORKER_ID}-`);
+    if (!orphan && o.updated_at >= stuckBefore) continue;
+    const why = orphan ? "o servidor reiniciou durante a geração" : "sem resposta da geração (timeout)";
+    if (await repo.markFailed(o.id, o.attempt, "internal", why)) {
       await handleFailure((await repo.getOrder(o.id))!);
     }
+  }
+
+  for (const r of await repo.listStalePoseRequests(stuckBefore, WORKER_ID)) {
+    await repo.failPoseRequest(r.id, "internal", "geração interrompida (servidor reiniciou ou timeout)");
   }
 }
 
@@ -338,7 +484,7 @@ export async function purgeInputs() {
   const oldBefore = new Date(now - e.INPUT_RETENTION_DAYS * 86_400_000).toISOString();
   const unpaidBefore = new Date(now - 86_400_000).toISOString();
   const candidates = await repo.listOrders(
-    `input_deleted_at is null and status <> 'processing' and (created_at < ? or (status = 'pending' and created_at < ?))`,
+    `kind = 'character' and input_deleted_at is null and status <> 'processing' and (created_at < ? or (status = 'pending' and created_at < ?))`,
     [oldBefore, unpaidBefore],
     500,
   );

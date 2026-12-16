@@ -11,20 +11,21 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
-import { RetroFigure } from "@/components/retro-figure";
 import { useSession } from "@/hooks/use-session";
-import { PACKAGE_INFO, PACKAGES, STYLE_INFO, STYLES, formatBRL, type PackageId, type Style } from "@/lib/catalog";
+import { OUTFIT_LABEL, OUTFITS, PACKAGE_INFO, PACKAGES, formatBRL, type Outfit, type PackageId } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
 
 const ACCEPT = ["image/jpeg", "image/png", "image/webp"];
 
 export function CreateOrderForm({
   initialPackage,
-  prices,
+  prices: basePrices,
+  adminTestPrice,
   maxMb,
 }: {
   initialPackage: PackageId;
   prices: Record<PackageId, number>;
+  adminTestPrice: number;
   maxMb: number;
 }) {
   const router = useRouter();
@@ -32,7 +33,7 @@ export function CreateOrderForm({
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [pkg, setPkg] = useState<PackageId>(initialPackage);
-  const [style, setStyle] = useState<Style>("ps1");
+  const [outfit, setOutfit] = useState<Outfit>("auto");
   const [consent, setConsent] = useState(false);
   const [free, setFree] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -65,7 +66,7 @@ export function CreateOrderForm({
       const fd = new FormData();
       fd.set("image", file);
       fd.set("package", pkg);
-      if (pkg === "basic") fd.set("style", style);
+      fd.set("outfit", outfit);
       fd.set("consent", "true");
       if (free) fd.set("free", "true");
       const res = await fetch("/api/orders", { method: "POST", body: fd });
@@ -100,6 +101,9 @@ export function CreateOrderForm({
   }
 
   const isAdmin = session.user.is_admin;
+  // Só exibição: o servidor decide o preço de verdade (e confere o admin em tempo real).
+  const prices: Record<PackageId, number> =
+    isAdmin && adminTestPrice > 0 ? { basic: adminTestPrice, complete: adminTestPrice } : basePrices;
 
   return (
     <form onSubmit={submit} className="space-y-8">
@@ -160,7 +164,7 @@ export function CreateOrderForm({
         <ul className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-3">
           <li className="flex gap-2"><Sun className="size-4 shrink-0 text-accent" /> Boa luz, sem contraluz</li>
           <li className="flex gap-2"><User className="size-4 shrink-0 text-accent" /> Rosto visível, de frente</li>
-          <li className="flex gap-2"><ImagePlus className="size-4 shrink-0 text-accent" /> Corpo inteiro é o ideal</li>
+          <li className="flex gap-2"><ImagePlus className="size-4 shrink-0 text-accent" /> Selfie também funciona</li>
         </ul>
       </section>
 
@@ -190,32 +194,27 @@ export function CreateOrderForm({
         </RadioGroup>
       </section>
 
-      {/* 3. Estilo */}
+      {/* 3. Roupa */}
       <section className="space-y-3">
-        <h2 className="font-heading text-xs text-primary">3 · Estilo</h2>
-        {pkg === "complete" ? (
-          <p className="text-sm text-muted-foreground">O Pacote Completo inclui os três estilos: PS1, PS2 e Xbox 360.</p>
-        ) : (
-          <RadioGroup value={style} onValueChange={(v) => setStyle(v as Style)} className="grid grid-cols-3 gap-3">
-            {STYLES.map((s) => (
-              <Label
-                key={s}
-                htmlFor={`style-${s}`}
-                className={cn(
-                  "flex cursor-pointer flex-col items-center gap-2 rounded-xl border bg-card p-3 font-normal",
-                  style === s && "border-primary ring-1 ring-primary",
-                )}
-              >
-                <RetroFigure style={s} className="h-24 w-full" />
-                <span className="flex items-center gap-2">
-                  <RadioGroupItem id={`style-${s}`} value={s} />
-                  <span className="font-heading text-[10px]">{STYLE_INFO[s].label}</span>
-                </span>
-                <span className="hidden text-center text-xs text-muted-foreground sm:block">{STYLE_INFO[s].era}</span>
-              </Label>
-            ))}
-          </RadioGroup>
-        )}
+        <h2 className="font-heading text-xs text-primary">3 · Roupa</h2>
+        <p className="text-sm text-muted-foreground">
+          A parte de cima vem da sua foto. Se ela não mostra o corpo inteiro, escolha o que vai na parte de baixo.
+        </p>
+        <RadioGroup value={outfit} onValueChange={(v) => setOutfit(v as Outfit)} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {OUTFITS.map((o) => (
+            <Label
+              key={o}
+              htmlFor={`outfit-${o}`}
+              className={cn(
+                "flex cursor-pointer items-center gap-2 rounded-xl border bg-card p-3 text-sm font-normal",
+                outfit === o && "border-primary ring-1 ring-primary",
+              )}
+            >
+              <RadioGroupItem id={`outfit-${o}`} value={o} />
+              {OUTFIT_LABEL[o]}
+            </Label>
+          ))}
+        </RadioGroup>
       </section>
 
       {isAdmin && (

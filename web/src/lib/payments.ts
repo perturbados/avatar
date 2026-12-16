@@ -33,7 +33,9 @@ export class InvalidSignature extends Error {}
 export class PaymentInputError extends Error {}
 
 const description = (o: Order) =>
-  `Retro Avatar - ${o.package === "complete" ? "Pacote Completo" : "Pacote Basico"} (${o.styles.join(", ").toUpperCase()})`;
+  o.kind === "credits"
+    ? `Retro Avatar - Pacote de ${o.credits_qty} poses`
+    : `Retro Avatar - ${o.package === "complete" ? "Personagem Completo" : "Personagem"} low poly`;
 
 // ---------------- payload do Brick ----------------
 
@@ -127,10 +129,34 @@ async function mpFetch<T>(path: string, init: RequestInit & { idempotencyKey?: s
   const text = await res.text();
   if (!res.ok) {
     const err = new Error(`Mercado Pago ${init.method ?? "GET"} ${path} -> ${res.status}: ${text.slice(0, 500)}`);
-    if (res.status >= 400 && res.status < 500) throw Object.assign(new PaymentInputError("Pagamento recusado pelo Mercado Pago."), { cause: err });
+    if (res.status >= 400 && res.status < 500) {
+      console.warn(`[mercadopago] ${err.message}`);
+      throw Object.assign(new PaymentInputError(explainMpError(res.status, text)), { cause: err, status: res.status });
+    }
     throw err;
   }
   return (text ? JSON.parse(text) : {}) as T;
+}
+
+/** Traduz os erros 4xx mais comuns da API em algo que o cliente (e você, testando) entenda. */
+function explainMpError(status: number, text: string) {
+  const t = text.toLowerCase();
+  if (status === 401 || t.includes("unauthorized") || t.includes("invalid access token"))
+    return "Mercado Pago recusou as credenciais do servidor (MP_ACCESS_TOKEN inválido).";
+  if (t.includes("invalid users involved") || t.includes("collector") || t.includes("payer email forbidden"))
+    return "O e-mail do pagador não pode ser o mesmo da conta que recebe o pagamento. Use outro e-mail.";
+  if (t.includes("card_token") || t.includes("card token") || t.includes("token"))
+    return "Cartão não reconhecido. Se estiver testando: MP_PUBLIC_KEY e MP_ACCESS_TOKEN precisam ser da mesma aplicação e do mesmo ambiente (as duas de teste ou as duas de produção).";
+  if (t.includes("test user") || t.includes("live credentials") || t.includes("sandbox"))
+    return "Credenciais de teste e de produção misturadas. Use as duas de teste ou as duas de produção.";
+  try {
+    const j = JSON.parse(text) as { message?: string; cause?: { description?: string }[] };
+    const detail = j.cause?.[0]?.description ?? j.message;
+    if (detail) return `Mercado Pago recusou o pagamento: ${detail}`;
+  } catch {
+    /* corpo não é JSON */
+  }
+  return "Pagamento recusado pelo Mercado Pago.";
 }
 
 function notificationUrl() {
@@ -243,7 +269,18 @@ const mercadopago: PaymentProvider = {
     if (!verifyMercadoPagoSignature(env().MP_WEBHOOK_SECRET!, headers, dataId)) throw new InvalidSignature();
     if (type !== "payment") return { kind: "ignored" };
     // Nunca confiar no corpo do webhook: consultar o pagamento na API.
-    const p = await mpFetch<MpPayment>(`/v1/payments/${encodeURIComponent(dataId)}`);
+    let p: MpPayment;
+    try {
+      p = await mpFetch<MpPayment>(`/v1/payments/${encodeURIComponent(dataId)}`);
+    } catch (err) {
+      // Notificação de teste do painel ("Simular notificação") ou pagamento de outra conta: não existe aqui.
+      // Responder 200 para o Mercado Pago não ficar reenviando.
+      if ((err as { status?: number }).status === 404) {
+        console.info(`[webhook/pagamento] pagamento ${dataId} não encontrado no Mercado Pago (teste do painel?): ignorado`);
+        return { kind: "ignored" };
+      }
+      throw err;
+    }
     if (!p.external_reference) return { kind: "ignored" };
     return {
       kind: "payment",

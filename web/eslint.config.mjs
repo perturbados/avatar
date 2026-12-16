@@ -13,6 +13,8 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
   ]),
+  // Ponto de entrada CommonJS do Square Cloud (roda ao lado do server.js do standalone).
+  { files: ["squarecloud/**/*.js"], rules: { "@typescript-eslint/no-require-imports": "off" } },
 ]);
 
 export default eslintConfig;

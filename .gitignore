@@ -5,3 +5,16 @@
 data/
 node_modules/
 .DS_Store
+
+# pacotes de deploy (contêm .env)
+deploy/
+
+# certificados e chaves (ex.: Postgres do Square Cloud)
+*.pem
+*.key
+*.p12
+dbpem
+certs/
+
+# chave da API do Square Cloud (nunca commitar)
+/squarecloud

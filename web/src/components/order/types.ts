@@ -1,12 +1,26 @@
-import type { OrderStatus, PackageId, Pose, Stage, Style } from "@/lib/catalog";
+import type { OrderKind, OrderStatus, Outfit, PackageId, Pose, Stage } from "@/lib/catalog";
+
+export type ImageLink = { url: string; download_url: string };
+
+export type CustomPose = {
+  id: string;
+  prompt: string;
+  status: "processing" | "completed" | "failed";
+  failure_reason: string | null;
+  image: ImageLink | null;
+  created_at: string;
+};
 
 /** Espelho de PublicOrder (src/lib/orders-service.ts) para o navegador. */
 export type PublicOrder = {
   id: string;
+  kind: OrderKind;
+  parent_id: string | null;
   status: OrderStatus;
-  package: PackageId;
-  styles: Style[];
+  package: PackageId | "credits";
+  outfit: Outfit | null;
   poses: Pose[];
+  credits_qty: number;
   amount_cents: number;
   email_masked: string;
   payment: {
@@ -21,14 +35,14 @@ export type PublicOrder = {
   } | null;
   progress: number;
   stage: Stage | null;
-  stage_style: Style | null;
   stage_message: string | null;
   failure_reason: string | null;
   can_regenerate: boolean;
   is_regenerating: boolean;
-  results: Partial<
-    Record<Style, { glb_url: string; glb_download_url: string; poses: { pose: Pose; url: string; download_url: string }[] }>
-  > | null;
+  results: { sheet: ImageLink; poses: (ImageLink & { pose: Pose })[] } | null;
+  custom_poses: CustomPose[];
+  credits_balance: number;
+  pose_pack: { size: number; price_cents: number };
   mock_payment: boolean;
   free_grant: boolean;
   is_owner: boolean;

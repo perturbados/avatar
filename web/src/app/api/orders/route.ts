@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { env } from "@/lib/env";
-import { PACKAGES, STYLES } from "@/lib/catalog";
+import { OUTFITS, PACKAGES } from "@/lib/catalog";
 import { listByUser } from "@/lib/db/orders";
 import { error, json, requireUser } from "@/lib/http";
 import { ForbiddenError, createOrder, sniffImage, toPublic } from "@/lib/orders-service";
 
 const fields = z.object({
   package: z.enum(PACKAGES),
-  style: z.enum(STYLES).optional(),
+  outfit: z.enum(OUTFITS).default("auto"),
   free: z.enum(["true", "false"]).optional(),
   consent: z.literal("true"),
 });
@@ -17,10 +17,10 @@ export async function GET() {
   const user = await requireUser();
   if (user instanceof Response) return user;
   const orders = await listByUser(user.id);
-  return json({ orders: await Promise.all(orders.map((o) => toPublic(o, user))) });
+  return json({ orders: await Promise.all(orders.map((o) => toPublic(o, user, { details: false }))) });
 }
 
-/** Cria um pedido (multipart: image, package, style, consent, free). */
+/** Cria um pedido (multipart: image, package, outfit, consent, free). */
 export async function POST(req: Request) {
   const user = await requireUser({ mutating: true });
   if (user instanceof Response) return user;
@@ -37,20 +37,19 @@ export async function POST(req: Request) {
     return error(400, "Envie o formulário como multipart/form-data.");
   }
   const parsed = fields.safeParse(Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === "string")));
-  if (!parsed.success) return error(422, "Dados do pedido inválidos (pacote, estilo e consentimento são obrigatórios).");
+  if (!parsed.success) return error(422, "Dados do pedido inválidos (pacote, roupa e consentimento são obrigatórios).");
   const file = form.get("image");
   if (!(file instanceof File)) return error(422, "Envie uma foto.");
   if (file.size > env().MAX_UPLOAD_MB * 1024 * 1024) return error(413, `A foto deve ter no máximo ${env().MAX_UPLOAD_MB} MB.`);
   const buf = Buffer.from(await file.arrayBuffer());
   const ext = sniffImage(buf);
   if (!ext) return error(415, "Formato não suportado. Use JPG, PNG ou WEBP.");
-  if (parsed.data.package === "basic" && !parsed.data.style) return error(422, "Escolha um estilo.");
 
   try {
     const id = await createOrder({
       user,
       package: parsed.data.package,
-      style: parsed.data.style,
+      outfit: parsed.data.outfit,
       free: parsed.data.free === "true",
       image: buf,
       imageExt: ext,

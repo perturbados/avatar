@@ -1,85 +1,76 @@
-/** Catálogo compartilhado entre front-end e API (sem segredos). Espelha docs/contrato-pipeline.md. */
+/** Catálogo compartilhado entre front-end e API (sem segredos). */
 
-export const STYLES = ["ps1", "ps2", "xbox360"] as const;
-export type Style = (typeof STYLES)[number];
-
-export const STYLE_INFO: Record<Style, { label: string; era: string; blurb: string; specs: string }> = {
-  ps1: {
-    label: "PS1",
-    era: "1995 · 32 bits",
-    blurb: "Polígonos crus, texturas pixeladas e aquele tremido nostálgico.",
-    specs: "300–800 triângulos · textura 128 px · filtro nearest",
-  },
-  ps2: {
-    label: "PS2",
-    era: "2000 · 128 bits",
-    blurb: "Formas mais suaves, sombras macias e brilho especular simples.",
-    specs: "1.500–3.500 triângulos · textura 512 px",
-  },
-  xbox360: {
-    label: "Xbox 360",
-    era: "2005 · HD",
-    blurb: "Normal map, especular e o visual HD da sétima geração.",
-    specs: "6.000–12.000 triângulos · textura 1024 px · normal map",
-  },
-};
-
-export const POSES = [
-  "battle",
-  "victory",
-  "game_cover",
-  "menu_portrait",
-  "idle",
-  "sitting",
-  "running",
-  "waving",
-] as const;
+/**
+ * Cenas prontas que vêm no pacote. O texto que vai para a IA fica em lib/generator.ts (só no servidor).
+ * Os ids são estáveis: viram nome de arquivo no storage.
+ */
+export const POSES = ["portrait", "hero", "victory", "skate", "wave", "running", "gamer", "cafe"] as const;
 export type Pose = (typeof POSES)[number];
 
 export const POSE_LABEL: Record<Pose, string> = {
-  battle: "Pose de batalha",
+  portrait: "Retrato",
+  hero: "Pose de herói",
   victory: "Vitória",
-  game_cover: "Capa de jogo",
-  menu_portrait: "Retrato de menu",
-  idle: "Parado",
-  sitting: "Sentado",
-  running: "Correndo",
-  waving: "Acenando",
+  skate: "Skate no fim de tarde",
+  wave: "Acenando na praia",
+  running: "Correndo na trilha",
+  gamer: "Jogando videogame",
+  cafe: "Lendo no café",
+};
+
+/** Roupa da parte de baixo: a foto costuma mostrar só do peito para cima. */
+export const OUTFITS = ["auto", "jeans", "social", "shorts", "moletom", "saia", "cargo"] as const;
+export type Outfit = (typeof OUTFITS)[number];
+
+export const OUTFIT_LABEL: Record<Outfit, string> = {
+  auto: "Deixa com a gente",
+  jeans: "Jeans e tênis",
+  social: "Calça social e sapato",
+  shorts: "Bermuda e tênis",
+  moletom: "Moletom e tênis",
+  saia: "Saia e bota",
+  cargo: "Cargo e coturno",
 };
 
 export const PACKAGES = ["basic", "complete"] as const;
 export type PackageId = (typeof PACKAGES)[number];
 
-export const PACKAGE_INFO: Record<PackageId, { label: string; poses: readonly Pose[]; allStyles: boolean; bullets: string[] }> = {
+export const PACKAGE_INFO: Record<
+  PackageId,
+  { label: string; poses: readonly Pose[]; credits: number; bullets: string[] }
+> = {
   basic: {
-    label: "Pacote Básico",
-    poses: ["battle", "victory", "game_cover", "menu_portrait"],
-    allStyles: false,
-    bullets: ["1 estilo à sua escolha", "4 poses em PNG", "Modelo 3D .glb com esqueleto"],
+    label: "Personagem",
+    poses: ["portrait", "hero", "victory", "skate"],
+    credits: 3,
+    bullets: ["Seu personagem low poly", "4 poses prontas em PNG", "3 poses do seu jeito (você descreve a cena)"],
   },
   complete: {
-    label: "Pacote Completo",
+    label: "Personagem Completo",
     poses: POSES,
-    allStyles: true,
-    bullets: ["Os 3 estilos (PS1, PS2 e Xbox 360)", "8 poses por estilo", "3 modelos 3D .glb com esqueleto"],
+    credits: 10,
+    bullets: ["Seu personagem low poly", "8 poses prontas em PNG", "10 poses do seu jeito (você descreve a cena)"],
   },
 };
 
-export const STAGES = ["moderation", "standardize", "mesh", "rig", "stylize", "render", "upload"] as const;
+/** Pedido de personagem ou compra de poses extras para um personagem existente. */
+export const ORDER_KINDS = ["character", "credits"] as const;
+export type OrderKind = (typeof ORDER_KINDS)[number];
+
+export const STAGES = ["sheet", "poses", "upload"] as const;
 export type Stage = (typeof STAGES)[number];
 
 export const STAGE_LABEL: Record<Stage, string> = {
-  moderation: "Verificando a foto",
-  standardize: "Padronizando o personagem em A-Pose",
-  mesh: "Gerando o modelo 3D",
-  rig: "Colocando o esqueleto",
-  stylize: "Aplicando o estilo retrô",
-  render: "Fotografando as poses",
-  upload: "Salvando os arquivos",
+  sheet: "Criando seu personagem",
+  poses: "Gerando as poses",
+  upload: "Salvando as imagens",
 };
 
 export const ORDER_STATUSES = ["pending", "paid", "processing", "completed", "failed", "refunded"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+/** Limite do texto de uma pose personalizada. */
+export const CUSTOM_POSE_MAX_CHARS = 300;
 
 export function formatBRL(cents: number) {
   return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });

@@ -1,27 +1,27 @@
 import Link from "next/link";
 import { connection } from "next/server";
-import { ArrowRight, Box, Camera, CreditCard, Download, Sparkles } from "lucide-react";
+import { ArrowRight, Box, Camera, CreditCard, Sparkles, Wand2 } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { PACKAGE_INFO, PACKAGES, POSE_LABEL, STYLE_INFO, STYLES, formatBRL } from "@/lib/catalog";
-import { RetroFigure } from "@/components/retro-figure";
+import { PACKAGE_INFO, PACKAGES, POSE_LABEL, formatBRL } from "@/lib/catalog";
+import { LowPolyFigure } from "@/components/lowpoly-figure";
 
 
 const STEPS = [
-  { icon: Camera, title: "Envie uma foto", text: "Corpo inteiro ou da cintura pra cima, com boa luz e rosto visível." },
-  { icon: CreditCard, title: "Escolha e pague", text: "Estilo PS1, PS2 ou Xbox 360. Pix ou cartão pelo Mercado Pago." },
-  { icon: Sparkles, title: "A IA modela", text: "Geramos a malha 3D, o esqueleto e aplicamos o visual da época." },
-  { icon: Download, title: "Baixe e compartilhe", text: "Modelo .glb interativo e poses em PNG prontas para o feed." },
+  { icon: Camera, title: "Envie uma foto", text: "Uma selfie com boa luz e o rosto visível já basta." },
+  { icon: CreditCard, title: "Escolha e pague", text: "Personagem ou Personagem Completo. Pix ou cartão pelo Mercado Pago." },
+  { icon: Sparkles, title: "Vire low poly", text: "Criamos o seu personagem e as primeiras poses em uns 2 minutos." },
+  { icon: Wand2, title: "Poses do seu jeito", text: "Descreva qualquer cena e o seu personagem aparece nela, sempre igual." },
 ];
 
 const FAQ = [
-  ["Quanto tempo demora?", "Normalmente cerca de 2 a 3 minutos depois da confirmação do pagamento. Você acompanha cada etapa ao vivo."],
-  ["Preciso de conta?", "Sim, usamos a conta Perturbados (Google, link por e-mail ou senha). Assim só você vê os seus pedidos."],
-  ["E se eu não gostar do resultado?", "Cada pedido concluído tem 1 nova geração grátis. Se algo der errado do nosso lado, o valor é estornado automaticamente."],
-  ["O que faço com o arquivo .glb?", "Ele já vem com esqueleto humanoide: abre no Blender, Unity, Godot, Unreal e em visualizadores 3D online."],
-  ["E a minha foto?", "Ela é usada só para gerar o personagem e é apagada automaticamente em até 7 dias (LGPD). Não aceitamos conteúdo impróprio."],
+  ["Quanto tempo demora?", "Normalmente 1 a 3 minutos depois da confirmação do pagamento. Você acompanha ao vivo. Cada pose nova fica pronta em cerca de 1 minuto."],
+  ["Como funcionam as poses do seu jeito?", "Na página do personagem você escreve a cena (\"surfando uma onda gigante\", \"de astronauta no espaço\") e geramos a imagem com o mesmo personagem. Cada pose usa 1 crédito; os pacotes já vêm com créditos e dá para comprar mais."],
+  ["Preciso de conta?", "Sim, usamos a conta Perturbados (Google, link por e-mail ou senha). Assim só você vê os seus personagens."],
+  ["E se eu não gostar do resultado?", "Cada personagem tem 1 nova geração grátis. Se algo der errado do nosso lado, o valor é estornado automaticamente; pose que falha devolve o crédito."],
+  ["E a minha foto?", "Ela é usada só para criar o personagem e é apagada automaticamente em até 7 dias (LGPD). As poses novas usam o personagem, não a foto. Não aceitamos conteúdo impróprio."],
 ];
 
 export default async function Home() {
@@ -31,21 +31,22 @@ export default async function Home() {
     basic: Number(process.env.PRICE_BASIC_CENTS || 1990),
     complete: Number(process.env.PRICE_COMPLETE_CENTS || 3490),
   };
+  const POSE_PACK = { size: Number(process.env.POSE_PACK_SIZE || 5), price: Number(process.env.PRICE_POSE_PACK_CENTS || 990) };
   return (
     <div className="mx-auto w-full max-w-6xl px-4">
       {/* Hero */}
       <section className="grid items-center gap-10 py-16 md:grid-cols-[1.1fr_1fr] md:py-24">
         <div className="space-y-6">
           <Badge variant="outline" className="border-primary/40 text-primary">
-            Foto → personagem 3D retrô
+            Foto → personagem low poly
           </Badge>
           <h1 className="font-heading text-2xl leading-relaxed text-balance md:text-3xl md:leading-relaxed glow">
-            Vire personagem de jogo dos anos 90 e 2000
+            Vire um personagem low poly
           </h1>
           <p className="max-w-prose text-lg text-muted-foreground">
-            Envie uma foto e receba seu modelo 3D no estilo <b className="text-foreground">PS1</b>,{" "}
-            <b className="text-foreground">PS2</b> ou <b className="text-foreground">Xbox 360</b>: arquivo .glb com
-            esqueleto e um pacote de poses prontas: batalha, vitória, capa de jogo e retrato de menu.
+            Envie uma foto e receba o seu <b className="text-foreground">personagem 3D low poly</b>, nítido e com a sua
+            cara, já com poses prontas para postar. Depois é só descrever uma cena que ele aparece nela:{" "}
+            <b className="text-foreground">poses do seu jeito</b>, sempre o mesmo personagem.
           </p>
           <div className="flex flex-wrap gap-3">
             <Button size="lg" className="h-11 px-5" nativeButton={false} render={<Link href="/criar" />}>
@@ -58,30 +59,10 @@ export default async function Home() {
           <p className="text-sm text-muted-foreground">A partir de {formatBRL(PRICES.basic)} · pronto em ~2 minutos</p>
         </div>
         <div className="grid grid-cols-3 gap-3">
-          {STYLES.map((s) => (
-            <div key={s} className="flex flex-col items-center gap-2 rounded-xl border bg-card p-3">
-              <RetroFigure style={s} className="h-40 w-full" />
-              <span className="font-heading text-[10px] text-muted-foreground">{STYLE_INFO[s].label}</span>
+          {(["a", "b", "c"] as const).map((v) => (
+            <div key={v} className="flex flex-col items-center gap-2 rounded-xl border bg-card p-3">
+              <LowPolyFigure variant={v} className="h-44 w-full" />
             </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Estilos */}
-      <section className="space-y-6 py-12">
-        <h2 className="font-heading text-lg">Escolha a sua geração</h2>
-        <div className="grid gap-4 md:grid-cols-3">
-          {STYLES.map((s) => (
-            <Card key={s}>
-              <CardHeader>
-                <CardDescription>{STYLE_INFO[s].era}</CardDescription>
-                <CardTitle className="font-heading text-sm">{STYLE_INFO[s].label}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3 text-sm">
-                <p>{STYLE_INFO[s].blurb}</p>
-                <p className="font-mono text-xs text-muted-foreground">{STYLE_INFO[s].specs}</p>
-              </CardContent>
-            </Card>
           ))}
         </div>
       </section>
@@ -125,7 +106,7 @@ export default async function Home() {
                   ))}
                 </ul>
                 <p className="text-xs text-muted-foreground">
-                  Poses: {PACKAGE_INFO[p].poses.map((x) => POSE_LABEL[x]).join(", ")}.
+                  Poses prontas: {PACKAGE_INFO[p].poses.map((x) => POSE_LABEL[x]).join(", ")}.
                 </p>
               </CardContent>
               <CardFooter>
@@ -136,6 +117,9 @@ export default async function Home() {
             </Card>
           ))}
         </div>
+        <p className="text-sm text-muted-foreground">
+          Acabaram as poses do seu jeito? Compre mais {POSE_PACK.size} por {formatBRL(POSE_PACK.price)} direto na página do personagem.
+        </p>
       </section>
 
       {/* FAQ */}

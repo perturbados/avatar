@@ -33,18 +33,6 @@ describe("assinatura do webhook do Mercado Pago", async () => {
   });
 });
 
-describe("assinatura dos callbacks do pipeline", async () => {
-  const { verifyPipelineSignature, signPipelineBody } = await import("@/lib/signature");
-  it("aceita corpo assinado e recusa corpo alterado", () => {
-    const body = JSON.stringify({ order_id: "x", event: "completed" });
-    const sig = signPipelineBody("segredo-do-pipeline", body);
-    expect(verifyPipelineSignature("segredo-do-pipeline", body, sig)).toBe(true);
-    expect(verifyPipelineSignature("segredo-do-pipeline", body + " ", sig)).toBe(false);
-    expect(verifyPipelineSignature("outro-segredo", body, sig)).toBe(false);
-    expect(verifyPipelineSignature("segredo-do-pipeline", body, null)).toBe(false);
-  });
-});
-
 describe("URLs assinadas do storage local", async () => {
   const { signLocal, verifyLocal, safeLocalPath } = await import("@/lib/storage");
   const exp = Math.floor(Date.now() / 1000) + 60;

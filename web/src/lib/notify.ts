@@ -66,11 +66,11 @@ export async function emailOrderCompleted(order: Order) {
   try {
     await sendEmail(
       order.email,
-      "Seu personagem retrô está pronto! 🎮",
+      "Seu personagem low poly está pronto! 🎮",
       layout(
         "Seu personagem está pronto",
-        `<p>Os modelos 3D e as poses (${order.styles.map((s) => s.toUpperCase()).join(", ")}) já estão disponíveis.</p>
-         <p>Você pode girar o modelo no navegador, baixar o arquivo <b>.glb</b> e todas as imagens.</p>`,
+        `<p>Seu personagem low poly e as ${order.poses.length} poses do pacote já estão disponíveis.</p>
+         <p>Na página do personagem você baixa as imagens e cria poses novas do seu jeito: é só descrever a cena.</p>`,
         { href: url, label: "Ver meu personagem" },
       ),
     );

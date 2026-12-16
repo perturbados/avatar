@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 saida/
 saida_local/
+.venv/
+experiments/*/entrada/
+experiments/*/saida/

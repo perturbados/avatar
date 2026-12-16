@@ -1,3 +1,5 @@
+> **Obsoleto (dez/2026):** o app não usa mais o pipeline do Modal (SDXL + Blender). As imagens agora são geradas pela API da OpenAI dentro do próprio app (`web/src/lib/generator.ts` e `web/src/lib/pipeline.ts`). Este documento fica só como histórico.
+
 # Pipeline de IA (Modal + Blender)
 
 Transforma uma foto em personagem 3D retrô (PS1 / PS2 / Xbox 360), com `.glb` e PNGs de poses.

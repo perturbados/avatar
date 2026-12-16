@@ -5,20 +5,60 @@ import path from "node:path";
 import { env } from "@/lib/env";
 
 /**
- * Storage de arquivos com dois drivers:
- * - r2: Cloudflare R2 (API S3) com URLs pré-assinadas;
- * - local: disco em DATA_DIR/storage, servido pela própria aplicação em /api/storage/<chave>
- *   com URLs assinadas por HMAC (mesmo formato de uso que o R2).
+ * Storage de arquivos com três drivers:
+ * - local: disco em DATA_DIR/storage (desenvolvimento; um novo deploy apaga);
+ * - squarecloud: Square Cloud Blob, pelo gateway S3 (bucket `private`, sem URL pública);
+ * - r2: Cloudflare R2 (API S3), com URLs pré-assinadas do próprio R2.
  *
- * O pipeline nunca recebe credenciais: só URLs pré-assinadas (docs/contrato-pipeline.md).
+ * Com local e squarecloud o navegador recebe URLs da própria aplicação (/api/storage/<chave>),
+ * assinadas por HMAC; a rota lê o arquivo do storage e devolve com cache longo.
+ *
+ * As URLs são estáveis dentro de cada janela de URL_WINDOW_S: a página do pedido consulta o servidor
+ * a cada 2 s, e uma URL nova a cada consulta faria o navegador baixar as mesmas imagens de novo
+ * (gastando a cota diária de download do Blob).
  */
 export interface Storage {
   put(key: string, body: Buffer, contentType: string): Promise<void>;
   get(key: string): Promise<Buffer | null>;
   delete(key: string): Promise<void>;
   deletePrefix(prefix: string): Promise<void>;
+  /** URL para o navegador, válida por pelo menos `expiresSec`. */
   presignGet(key: string, expiresSec: number, opts?: { downloadName?: string }): Promise<string>;
-  presignPut(key: string, contentType: string, expiresSec: number): Promise<string>;
+}
+
+const URL_WINDOW_S = 3600;
+
+/** Expiração arredondada para cima até o fim da janela: a mesma URL durante a janela inteira. */
+function stableExpiry(expiresSec: number) {
+  const now = Math.floor(Date.now() / 1000);
+  return Math.ceil((now + expiresSec) / URL_WINDOW_S) * URL_WINDOW_S;
+}
+
+// ---------- URLs assinadas pela aplicação (local e squarecloud) ----------
+
+export function signLocal(method: "GET" | "PUT", key: string, exp: number, extra = "") {
+  return crypto.createHmac("sha256", env().APP_SECRET).update(`${method}\n${key}\n${exp}\n${extra}`).digest("hex");
+}
+
+export function verifyLocal(method: "GET" | "PUT", key: string, exp: number, sig: string, extra = "") {
+  if (!Number.isFinite(exp) || exp * 1000 < Date.now()) return false;
+  if (!/^[0-9a-f]{64}$/.test(sig)) return false;
+  const expected = Buffer.from(signLocal(method, key, exp, extra), "hex");
+  const got = Buffer.from(sig, "hex");
+  return got.length === expected.length && crypto.timingSafeEqual(got, expected);
+}
+
+function appSignedUrl(key: string, expiresSec: number, downloadName?: string) {
+  const exp = stableExpiry(expiresSec);
+  const dl = downloadName ?? "";
+  const q = new URLSearchParams({ exp: String(exp), sig: signLocal("GET", key, exp, dl) });
+  if (dl) q.set("dl", dl);
+  return `${env().APP_URL}/api/storage/${key}?${q}`;
+}
+
+/** Drivers cujos arquivos são servidos pela rota /api/storage. */
+export function servedByApp() {
+  return env().STORAGE_DRIVER !== "r2";
 }
 
 // ---------- local ----------
@@ -32,18 +72,6 @@ export function safeLocalPath(key: string) {
   const full = path.resolve(root, key);
   if (!full.startsWith(root + path.sep)) throw new Error("chave inválida");
   return full;
-}
-
-export function signLocal(method: "GET" | "PUT", key: string, exp: number, extra = "") {
-  return crypto.createHmac("sha256", env().APP_SECRET).update(`${method}\n${key}\n${exp}\n${extra}`).digest("hex");
-}
-
-export function verifyLocal(method: "GET" | "PUT", key: string, exp: number, sig: string, extra = "") {
-  if (!Number.isFinite(exp) || exp * 1000 < Date.now()) return false;
-  if (!/^[0-9a-f]{64}$/.test(sig)) return false;
-  const expected = Buffer.from(signLocal(method, key, exp, extra), "hex");
-  const got = Buffer.from(sig, "hex");
-  return got.length === expected.length && crypto.timingSafeEqual(got, expected);
 }
 
 const localStorage: Storage = {
@@ -66,84 +94,167 @@ const localStorage: Storage = {
     await fs.rm(safeLocalPath(prefix.replace(/\/$/, "")), { recursive: true, force: true });
   },
   async presignGet(key, expiresSec, opts) {
-    const exp = Math.floor(Date.now() / 1000) + expiresSec;
-    const dl = opts?.downloadName ?? "";
-    const q = new URLSearchParams({ exp: String(exp), sig: signLocal("GET", key, exp, dl) });
-    if (dl) q.set("dl", dl);
-    return `${env().APP_URL}/api/storage/${key}?${q}`;
-  },
-  async presignPut(key, contentType, expiresSec) {
-    const exp = Math.floor(Date.now() / 1000) + expiresSec;
-    const q = new URLSearchParams({ exp: String(exp), sig: signLocal("PUT", key, exp, contentType), ct: contentType });
-    return `${env().APP_URL}/api/storage/${key}?${q}`;
+    return appSignedUrl(key, expiresSec, opts?.downloadName);
   },
 };
 
-// ---------- R2 ----------
+// ---------- S3 (R2 e Square Cloud Blob) ----------
 
-async function createR2(): Promise<Storage> {
-  const e = env();
+type S3Config = {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  /** Pasta dentro do bucket (o mesmo bucket pode ter arquivos de outros sistemas). */
+  keyPrefix: string;
+  credentials: { accessKeyId: string; secretAccessKey: string };
+  /** true: o navegador recebe URL pré-assinada do próprio S3; false: URL da aplicação. */
+  presign: boolean;
+};
+
+async function createS3(cfg: S3Config): Promise<Storage> {
   const s3 = await import("@aws-sdk/client-s3");
   const { getSignedUrl } = await import("@aws-sdk/s3-request-presigner");
   const client = new s3.S3Client({
-    region: "auto",
-    endpoint: `https://${e.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-    credentials: { accessKeyId: e.R2_ACCESS_KEY_ID!, secretAccessKey: e.R2_SECRET_ACCESS_KEY! },
+    region: cfg.region,
+    endpoint: cfg.endpoint,
+    forcePathStyle: true,
+    credentials: cfg.credentials,
   });
-  const Bucket = e.R2_BUCKET!;
+  const Bucket = cfg.bucket;
+  const full = (key: string) => (cfg.keyPrefix ? `${cfg.keyPrefix}/${key}` : key);
   return {
-    async put(Key, Body, ContentType) {
-      await client.send(new s3.PutObjectCommand({ Bucket, Key, Body, ContentType }));
+    async put(key, Body, ContentType) {
+      await client.send(new s3.PutObjectCommand({ Bucket, Key: full(key), Body, ContentType }));
     },
-    async get(Key) {
+    async get(key) {
       try {
-        const r = await client.send(new s3.GetObjectCommand({ Bucket, Key }));
+        const r = await client.send(new s3.GetObjectCommand({ Bucket, Key: full(key) }));
         return Buffer.from(await r.Body!.transformToByteArray());
-      } catch {
-        return null;
+      } catch (err) {
+        const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+        if (e.name === "NoSuchKey" || e.$metadata?.httpStatusCode === 404) return null;
+        throw err;
       }
     },
-    async delete(Key) {
-      await client.send(new s3.DeleteObjectCommand({ Bucket, Key }));
+    async delete(key) {
+      await client.send(new s3.DeleteObjectCommand({ Bucket, Key: full(key) }));
     },
-    async deletePrefix(Prefix) {
+    async deletePrefix(prefix) {
       let token: string | undefined;
       do {
-        const r = await client.send(new s3.ListObjectsV2Command({ Bucket, Prefix, ContinuationToken: token }));
+        const r = await client.send(new s3.ListObjectsV2Command({ Bucket, Prefix: full(prefix), ContinuationToken: token }));
         const objs = (r.Contents ?? []).map((o) => ({ Key: o.Key! }));
         if (objs.length) await client.send(new s3.DeleteObjectsCommand({ Bucket, Delete: { Objects: objs } }));
         token = r.IsTruncated ? r.NextContinuationToken : undefined;
       } while (token);
     },
-    async presignGet(Key, expiresIn, opts) {
+    async presignGet(key, expiresSec, opts) {
+      if (!cfg.presign) return appSignedUrl(key, expiresSec, opts?.downloadName);
+      const exp = stableExpiry(expiresSec);
+      const signingDate = new Date((exp - expiresSec - URL_WINDOW_S) * 1000);
       return getSignedUrl(
         client,
         new s3.GetObjectCommand({
           Bucket,
-          Key,
+          Key: full(key),
           ResponseContentDisposition: opts?.downloadName ? `attachment; filename="${opts.downloadName}"` : undefined,
         }),
-        { expiresIn },
+        { expiresIn: expiresSec + URL_WINDOW_S, signingDate },
       );
-    },
-    async presignPut(Key, ContentType, expiresIn) {
-      return getSignedUrl(client, new s3.PutObjectCommand({ Bucket, Key, ContentType }), { expiresIn });
     },
   };
 }
 
-const g = globalThis as unknown as { __retroStorage?: Promise<Storage> };
+function createR2() {
+  const e = env();
+  return createS3({
+    endpoint: `https://${e.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    region: "auto",
+    bucket: e.R2_BUCKET!,
+    keyPrefix: "",
+    credentials: { accessKeyId: e.R2_ACCESS_KEY_ID!, secretAccessKey: e.R2_SECRET_ACCESS_KEY! },
+    presign: true,
+  });
+}
+
+/**
+ * Square Cloud Blob: o par de chaves S3 é derivado da chave da API (escopo blob:read + blob:write).
+ * Pode vir pronto nas variáveis SQUARECLOUD_S3_*; senão é buscado uma vez por processo em
+ * GET /v1/s3/credentials (limite de 10 consultas por hora por conta).
+ */
+async function createSquareCloud() {
+  const e = env();
+  let accessKeyId = e.SQUARECLOUD_S3_ACCESS_KEY_ID;
+  let secretAccessKey = e.SQUARECLOUD_S3_SECRET_ACCESS_KEY;
+  let endpoint = e.SQUARECLOUD_S3_ENDPOINT;
+  if (!accessKeyId || !secretAccessKey) {
+    const res = await fetch("https://blob.squarecloud.app/v1/s3/credentials", {
+      // sem User-Agent o Cloudflare na frente do Blob responde 403 (erro 1010)
+      headers: { Authorization: e.SQUARECLOUD_BLOB_API_KEY!, "User-Agent": "retro-avatar/1.0" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      const hint =
+        res.status === 401
+          ? " Confira SQUARECLOUD_BLOB_API_KEY (chave revogada, expirada ou copiada errado)."
+          : res.status === 403
+            ? " A chave precisa dos escopos blob:read e blob:write, sem restrição de apps."
+            : "";
+      throw new Error(`Square Cloud Blob recusou a chave (${res.status}): ${text.slice(0, 300)}.${hint}`);
+    }
+    const data = JSON.parse(text) as {
+      response?: { access_key_id?: string; secret_access_key?: string; endpoint?: string; access?: { read?: boolean; write?: boolean } };
+    };
+    const r = data.response;
+    if (!r?.access_key_id || !r.secret_access_key) throw new Error("Square Cloud Blob não devolveu as credenciais S3.");
+    if (r.access && (!r.access.read || !r.access.write)) {
+      throw new Error("A chave do Square Cloud Blob precisa dos escopos blob:read e blob:write.");
+    }
+    accessKeyId = r.access_key_id;
+    secretAccessKey = r.secret_access_key;
+    endpoint = r.endpoint ?? endpoint;
+  }
+  return createS3({
+    endpoint,
+    region: "auto",
+    bucket: "private",
+    keyPrefix: e.SQUARECLOUD_BLOB_PREFIX,
+    credentials: { accessKeyId, secretAccessKey },
+    presign: false,
+  });
+}
+
+const g = globalThis as unknown as { __retroStorage?: Promise<Storage>; __retroStorageFail?: { at: number; err: unknown } };
+/** Depois de uma falha ao iniciar, espera este tempo antes de tentar de novo (a consulta de credenciais tem limite por hora). */
+const RETRY_AFTER_MS = 60_000;
+
 export function storage(): Promise<Storage> {
-  g.__retroStorage ??= env().STORAGE_DRIVER === "r2" ? createR2() : Promise.resolve(localStorage);
+  const fail = g.__retroStorageFail;
+  if (!g.__retroStorage && fail && Date.now() - fail.at < RETRY_AFTER_MS) return Promise.reject(fail.err);
+  const driver = env().STORAGE_DRIVER;
+  g.__retroStorage ??= (
+    driver === "r2" ? createR2() : driver === "squarecloud" ? createSquareCloud() : Promise.resolve(localStorage)
+  ).then(
+    (st) => {
+      g.__retroStorageFail = undefined;
+      return st;
+    },
+    (err) => {
+      g.__retroStorage = undefined;
+      g.__retroStorageFail = { at: Date.now(), err };
+      throw err;
+    },
+  );
   return g.__retroStorage;
 }
 
-// ---------- chaves (docs/contrato-pipeline.md) ----------
+// ---------- chaves ----------
 
 export const keys = {
   input: (orderId: string, ext: string) => `inputs/${orderId}/original.${ext}`,
   inputPrefix: (orderId: string) => `inputs/${orderId}/`,
-  glb: (orderId: string, attempt: number, style: string) => `outputs/${orderId}/a${attempt}/${style}/model.glb`,
-  pose: (orderId: string, attempt: number, style: string, pose: string) =>
-    `outputs/${orderId}/a${attempt}/${style}/poses/${pose}.png`,
+  sheet: (orderId: string, attempt: number) => `outputs/${orderId}/a${attempt}/sheet.png`,
+  pose: (orderId: string, attempt: number, pose: string) => `outputs/${orderId}/a${attempt}/poses/${pose}.png`,
+  custom: (orderId: string, requestId: string) => `outputs/${orderId}/custom/${requestId}.png`,
 };

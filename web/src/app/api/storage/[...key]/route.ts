@@ -1,12 +1,10 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 import type { NextRequest } from "next/server";
-import { env } from "@/lib/env";
-import { safeLocalPath, verifyLocal } from "@/lib/storage";
+import { servedByApp, storage, verifyLocal } from "@/lib/storage";
 
 /**
- * Storage local (STORAGE_DRIVER=local): serve GET e recebe PUT em URLs assinadas por HMAC,
- * imitando as URLs pré-assinadas do R2. Com R2 esta rota fica desativada.
+ * Entrega os arquivos dos drivers local e squarecloud (o R2 usa URLs pré-assinadas próprias).
+ * A URL é assinada por HMAC e expira; o conteúdo de uma chave nunca muda, então o cache pode ser longo.
  */
 
 const TYPES: Record<string, string> = {
@@ -14,41 +12,30 @@ const TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
-  ".glb": "model/gltf-binary",
 };
 
-function parse(req: NextRequest, parts: string[]) {
-  const key = parts.map(decodeURIComponent).join("/");
-  const q = req.nextUrl.searchParams;
-  return { key, exp: Number(q.get("exp")), sig: q.get("sig") ?? "", ct: q.get("ct") ?? "", dl: q.get("dl") ?? "" };
-}
-
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/storage/[...key]">) {
-  if (env().STORAGE_DRIVER !== "local") return new Response("not found", { status: 404 });
-  const { key, exp, sig, dl } = parse(req, (await ctx.params).key);
-  if (!verifyLocal("GET", key, exp, sig, dl)) return new Response("assinatura inválida ou expirada", { status: 403 });
-  let file: Buffer;
-  try {
-    file = await fs.readFile(safeLocalPath(key));
-  } catch {
-    return new Response("not found", { status: 404 });
+  if (!servedByApp()) return new Response("not found", { status: 404 });
+  const key = (await ctx.params).key.map(decodeURIComponent).join("/");
+  const q = req.nextUrl.searchParams;
+  const exp = Number(q.get("exp"));
+  const dl = q.get("dl") ?? "";
+  if (!verifyLocal("GET", key, exp, q.get("sig") ?? "", dl)) {
+    return new Response("assinatura inválida ou expirada", { status: 403 });
   }
+  let file: Buffer | null;
+  try {
+    file = await (await storage()).get(key);
+  } catch (err) {
+    console.error(`[storage] falha ao ler ${key}`, err);
+    return new Response("storage indisponível", { status: 503 });
+  }
+  if (!file) return new Response("not found", { status: 404 });
+  const maxAge = Math.max(0, Math.min(86_400, exp - Math.floor(Date.now() / 1000)));
   const headers: Record<string, string> = {
     "Content-Type": TYPES[path.extname(key).toLowerCase()] ?? "application/octet-stream",
-    "Cache-Control": "private, max-age=3600",
+    "Cache-Control": `private, max-age=${maxAge}, immutable`,
   };
   if (dl) headers["Content-Disposition"] = `attachment; filename="${dl.replace(/[^\w.\-]/g, "_")}"`;
   return new Response(new Uint8Array(file), { headers });
-}
-
-export async function PUT(req: NextRequest, ctx: RouteContext<"/api/storage/[...key]">) {
-  if (env().STORAGE_DRIVER !== "local") return new Response("not found", { status: 404 });
-  const { key, exp, sig, ct } = parse(req, (await ctx.params).key);
-  if (!verifyLocal("PUT", key, exp, sig, ct)) return new Response("assinatura inválida ou expirada", { status: 403 });
-  const body = Buffer.from(await req.arrayBuffer());
-  if (body.length > 200 * 1024 * 1024) return new Response("arquivo grande demais", { status: 413 });
-  const p = safeLocalPath(key);
-  await fs.mkdir(path.dirname(p), { recursive: true });
-  await fs.writeFile(p, body);
-  return new Response(null, { status: 200 });
 }

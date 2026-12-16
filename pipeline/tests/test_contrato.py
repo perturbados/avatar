@@ -240,6 +240,29 @@ def test_openpose_image():
     print("ok  esqueleto OpenPose em A-Pose")
 
 
+def test_parse_spec():
+    ok = m.parse_spec('Sure! ```json\n{"body": "Female", "hair_style": "long hair", "bangs": "true", '
+                      '"hair_color": "jet black", "headwear": "knit beanie", "headwear_color": "dark red", '
+                      '"top": "long-sleeve shirt", "top_color": "black", "bottom": "jeans pants", '
+                      '"bottom_color": "light blue", "shoes_color": "white", "glasses": false}\n```')
+    assert ok["body"] == "female" and ok["hair_style"] == "long" and ok["bangs"] is True
+    assert ok["headwear"] == "beanie" and ok["headwear_color"] == "dark red" and ok["hair_color"] == "black"
+    assert ok["top"] == "longsleeve" and ok["bottom"] == "pants" and ok["bottom_color"] == "light blue"
+    assert ok["glasses"] is False
+    # lixo e valores fora da lista viram o padrão, sem exceção
+    assert m.parse_spec("") == m.parse_spec("não sei") and m.parse_spec("")["body"] == m.SPEC_DEFAULTS["body"]
+    bad = m.parse_spec('{"body": "robot", "top": "armor", "top_color": "chartreuse"}')
+    assert bad["body"] == "male" and bad["top"] == "tshirt" and bad["top_color"] == "white"
+    # JSON quebrado: recupera chave a chave
+    broken = m.parse_spec('{"body": "female", "hair_style": "bob", "top_color": "red",')
+    assert broken["body"] == "female" and broken["hair_style"] == "bob" and broken["top_color"] == "red"
+    spec = m.build_spec(ok, (0.8, 0.6, 0.5))
+    assert spec["skin"] == [0.8, 0.6, 0.5] and spec["headwear"]["type"] == "beanie"
+    assert spec["top"]["color"] == list(m.PALETTE["black"])
+    assert m.build_spec(ok, None)["skin"]  # sem rosto: pele padrão
+    print("ok  ficha do VLM (parse_spec / build_spec)")
+
+
 if __name__ == "__main__":
     srv = Server()
     test_job_validation()
@@ -248,4 +271,5 @@ if __name__ == "__main__":
     test_download_input(srv)
     test_orchestrator(srv)
     test_openpose_image()
+    test_parse_spec()
     print("todos os testes passaram")

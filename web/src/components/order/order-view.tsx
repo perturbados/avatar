@@ -1,13 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, LogIn, RotateCcw } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, LogIn, RotateCcw } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/hooks/use-session";
-import { PACKAGE_INFO, STYLE_INFO, formatBRL } from "@/lib/catalog";
+import { OUTFIT_LABEL, PACKAGE_INFO, formatBRL } from "@/lib/catalog";
 import { PaymentPanel } from "./payment-panel";
 import { ProgressPanel } from "./progress-panel";
 import { ResultsPanel } from "./results-panel";
@@ -46,7 +47,10 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
     const tick = async () => {
       const o = await load().catch(() => null);
       if (!alive) return;
-      const active = !o || ["pending", "paid", "processing"].includes(o.status);
+      const active =
+        !o ||
+        ["pending", "paid", "processing"].includes(o.status) ||
+        o.custom_poses.some((p) => p.status === "processing");
       if (active) timer = setTimeout(tick, o?.status === "pending" ? 3000 : 2000);
     };
     tick();
@@ -82,16 +86,29 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
   }
   if (!order) return <Skeleton className="h-96 w-full" />;
 
-  const showProgress = order.status === "paid" || order.status === "processing";
+  const showProgress = order.kind === "character" && (order.status === "paid" || order.status === "processing");
+  const isCredits = order.kind === "credits";
 
   return (
     <div className="space-y-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-2">
           <p className="font-mono text-xs text-muted-foreground">Pedido {order.id.slice(0, 8)}</p>
-          <h1 className="font-heading text-lg">{PACKAGE_INFO[order.package].label}</h1>
+          {isCredits && order.parent_id && (
+            <Link href={`/pedido/${order.parent_id}`} className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+              <ArrowLeft className="size-4" /> Voltar ao personagem
+            </Link>
+          )}
+          <h1 className="font-heading text-lg">
+            {isCredits ? `Pacote de ${order.credits_qty} poses` : PACKAGE_INFO[order.package as keyof typeof PACKAGE_INFO].label}
+          </h1>
           <p className="text-sm text-muted-foreground">
-            {order.styles.map((s) => STYLE_INFO[s].label).join(" · ")} · {order.poses.length} poses ·{" "}
+            {!isCredits && (
+              <>
+                {order.poses.length} poses prontas
+                {order.outfit && order.outfit !== "auto" ? ` · ${OUTFIT_LABEL[order.outfit]}` : ""} ·{" "}
+              </>
+            )}
             {order.free_grant ? "liberado por admin" : formatBRL(order.amount_cents)}
           </p>
         </div>
@@ -111,6 +128,21 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
       )}
 
       {showProgress && <ProgressPanel order={order} />}
+
+      {isCredits && (order.status === "paid" || order.status === "completed") && (
+        <Alert>
+          <CheckCircle2 />
+          <AlertTitle>Pagamento confirmado: {order.credits_qty} poses adicionadas</AlertTitle>
+          <AlertDescription className="space-y-3">
+            <p>Já dá para criar as novas poses na página do personagem.</p>
+            {order.parent_id && (
+              <Button nativeButton={false} render={<Link href={`/pedido/${order.parent_id}`} />}>
+                Criar poses agora
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
 
       {(order.status === "failed" || order.status === "refunded") && (
         <Alert variant="destructive">
