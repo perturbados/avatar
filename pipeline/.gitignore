@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+saida/
+saida_local/

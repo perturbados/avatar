@@ -1,0 +1,141 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { AlertTriangle, LogIn, RotateCcw } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useSession } from "@/hooks/use-session";
+import { PACKAGE_INFO, STYLE_INFO, formatBRL } from "@/lib/catalog";
+import { PaymentPanel } from "./payment-panel";
+import { ProgressPanel } from "./progress-panel";
+import { ResultsPanel } from "./results-panel";
+import type { PublicOrder } from "./types";
+
+const STATUS_BADGE: Record<PublicOrder["status"], string> = {
+  pending: "Aguardando pagamento",
+  paid: "Pago · na fila",
+  processing: "Gerando",
+  completed: "Pronto",
+  failed: "Falhou",
+  refunded: "Estornado",
+};
+
+export function OrderView({ id, provider, mpPublicKey }: { id: string; provider: "mock" | "mercadopago"; mpPublicKey: string }) {
+  const session = useSession();
+  const [order, setOrder] = useState<PublicOrder | null>(null);
+  const [error, setError] = useState<{ status: number; message: string } | null>(null);
+
+  const load = useCallback(async () => {
+    const res = await fetch(`/api/orders/${id}`, { cache: "no-store" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError({ status: res.status, message: data.error ?? "Erro ao carregar o pedido." });
+      return null;
+    }
+    setError(null);
+    setOrder(data);
+    return data as PublicOrder;
+  }, [id]);
+
+  // Atualização ao vivo: consulta a cada 2s enquanto o pedido está em andamento.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    let alive = true;
+    const tick = async () => {
+      const o = await load().catch(() => null);
+      if (!alive) return;
+      const active = !o || ["pending", "paid", "processing"].includes(o.status);
+      if (active) timer = setTimeout(tick, o?.status === "pending" ? 3000 : 2000);
+    };
+    tick();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [load]);
+
+  if (error?.status === 401) {
+    return (
+      <Alert>
+        <LogIn />
+        <AlertTitle>Entre para ver este pedido</AlertTitle>
+        <AlertDescription className="space-y-3">
+          <p>Os pedidos ficam vinculados à sua conta Perturbados.</p>
+          {session.loginUrl && (
+            <Button nativeButton={false} render={<a href={session.loginUrl} />}>
+              Entrar
+            </Button>
+          )}
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (error && !order) {
+    return (
+      <Alert variant="destructive">
+        <AlertTriangle />
+        <AlertTitle>{error.message}</AlertTitle>
+      </Alert>
+    );
+  }
+  if (!order) return <Skeleton className="h-96 w-full" />;
+
+  const showProgress = order.status === "paid" || order.status === "processing";
+
+  return (
+    <div className="space-y-8">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-2">
+          <p className="font-mono text-xs text-muted-foreground">Pedido {order.id.slice(0, 8)}</p>
+          <h1 className="font-heading text-lg">{PACKAGE_INFO[order.package].label}</h1>
+          <p className="text-sm text-muted-foreground">
+            {order.styles.map((s) => STYLE_INFO[s].label).join(" · ")} · {order.poses.length} poses ·{" "}
+            {order.free_grant ? "liberado por admin" : formatBRL(order.amount_cents)}
+          </p>
+        </div>
+        <Badge variant={order.status === "failed" ? "destructive" : order.status === "completed" ? "default" : "secondary"}>
+          {STATUS_BADGE[order.status]}
+        </Badge>
+      </header>
+
+      {order.status === "pending" && (
+        <PaymentPanel
+          order={order}
+          provider={provider}
+          mpPublicKey={mpPublicKey}
+          payerEmail={session.user?.email ?? ""}
+          onChange={load}
+        />
+      )}
+
+      {showProgress && <ProgressPanel order={order} />}
+
+      {(order.status === "failed" || order.status === "refunded") && (
+        <Alert variant="destructive">
+          <AlertTriangle />
+          <AlertTitle>Não conseguimos gerar seu personagem</AlertTitle>
+          <AlertDescription>
+            {order.failure_reason === "moderation"
+              ? "A foto não passou no nosso filtro de conteúdo."
+              : "Tivemos um problema técnico mesmo depois de tentar de novo."}{" "}
+            {order.status === "refunded"
+              ? "O valor foi estornado automaticamente."
+              : order.free_grant
+                ? ""
+                : "Nossa equipe já foi avisada."}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {order.results && <ResultsPanel order={order} onChange={load} />}
+
+      {order.is_regenerating && (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <RotateCcw className="size-4" /> Os arquivos acima são da geração anterior e serão substituídos quando a nova ficar pronta.
+        </p>
+      )}
+    </div>
+  );
+}

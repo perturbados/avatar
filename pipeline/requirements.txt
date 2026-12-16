@@ -1,0 +1,7 @@
+# Ferramentas locais do pipeline (deploy no Modal e testes do contrato).
+# As dependências de GPU (torch, diffusers, hy3dgen) ficam nas imagens definidas em modal_app.py.
+modal>=1.0
+fastapi[standard]>=0.115
+pydantic>=2.7
+requests>=2.32
+pillow>=10
