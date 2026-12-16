@@ -156,6 +156,7 @@ Opcionais: `OPENAI_IMAGE_QUALITY` (`low`/`medium`/`high`), `OPENAI_CONCURRENCY` 
 | O quê | Por quê | Variáveis (no painel do Square Cloud) |
 | :--- | :--- | :--- |
 | Resend | Enviar e-mails de verdade (hoje só aparecem no log). | `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` |
+| Visitas | Contador de visitas do Cloudflare Web Analytics (sem cookies). | `CF_WEB_ANALYTICS_TOKEN` |
 | Vendas | Aviso no Discord de cada pagamento aprovado e de cada reembolso, com o valor (pedidos grátis não avisam). | `DISCORD_SALES_WEBHOOK_URL` |
 | Alertas | Avisos de falha/pagamento estranho. | `DISCORD_WEBHOOK_URL` ou `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` |
 

@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { ADMIN_PACKAGE_PRICE_CENTS, IMAGES_PER_PACKAGE, PACKAGE_INFO, PACKAGE_PRICE_CENTS, formatBRL } from "@/lib/catalog";
 import { getUser } from "@/lib/auth";
+import { SHORT_PITCH, SITE_NAME, jsonLd, siteUrl } from "@/lib/site";
 
+export const metadata = { alternates: { canonical: "/" } };
 
 const STEPS = [
   { icon: Camera, title: "Envie uma foto", text: "Uma selfie com boa luz e o rosto visível já basta." },
@@ -24,7 +26,41 @@ const FAQ = [
   ["Preciso de conta?", "Sim, usamos a conta Perturbados (Google, link por e-mail ou senha). Assim só você vê os seus personagens."],
   ["E se eu não gostar do resultado?", "O personagem tem 1 nova geração grátis. Se algo der errado do nosso lado, o valor é estornado automaticamente; imagem que falha devolve o crédito."],
   ["E a minha foto?", "Ela é usada só para criar o personagem e é apagada automaticamente em até 7 dias (LGPD). As imagens usam o personagem, não a foto. Não aceitamos conteúdo impróprio."],
+  ["Quanto custa?", `${formatBRL(PACKAGE_PRICE_CENTS)} o pacote: o personagem + ${IMAGES_PER_PACKAGE} imagens. Mais ${IMAGES_PER_PACKAGE} imagens para o mesmo personagem custam o mesmo valor. Pix ou cartão pelo Mercado Pago.`],
+  ["Dá para fazer uma imagem com duas pessoas?", "Sim. Se você tem mais de um personagem na sua conta, escolha \"Quem aparece\" e os dois saem juntos na mesma imagem. Dando um nome a cada personagem, dá para chamar cada um pelo nome na pose."],
+  ["Posso desistir e pedir o dinheiro de volta?", "Sim, em até 7 dias depois do pagamento, desde que nenhuma imagem do pacote tenha sido gerada. O botão de desistir fica na página do pedido e o valor volta pelo Mercado Pago."],
 ];
+
+/** Dados estruturados (schema.org): o que é, quem vende, preço e perguntas. Ajuda Google e IAs a citar certo. */
+function structuredData() {
+  const url = siteUrl();
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "Organization", "@id": `${url}/#org`, name: SITE_NAME, url, logo: `${url}${ASSETS.icon512}` },
+      { "@type": "WebSite", "@id": `${url}/#site`, name: SITE_NAME, url, inLanguage: "pt-BR", publisher: { "@id": `${url}/#org` } },
+      {
+        "@type": "Product",
+        name: `${SITE_NAME}: personagem de PS2 a partir da sua foto`,
+        description: SHORT_PITCH,
+        image: [`${url}${ASSETS.ogImage}`, ...ASSETS.examples.map((e) => `${url}${e}`)],
+        brand: { "@type": "Brand", name: SITE_NAME },
+        offers: {
+          "@type": "Offer",
+          url: `${url}/criar`,
+          price: (PACKAGE_PRICE_CENTS / 100).toFixed(2),
+          priceCurrency: "BRL",
+          availability: "https://schema.org/InStock",
+          seller: { "@id": `${url}/#org` },
+        },
+      },
+      {
+        "@type": "FAQPage",
+        mainEntity: FAQ.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })),
+      },
+    ],
+  };
+}
 
 export default async function Home() {
   // preços vêm do ambiente em tempo de execução (o mesmo container serve vários preços)
@@ -37,6 +73,7 @@ export default async function Home() {
   const adminNote = admin ? ` (preço de admin; clientes pagam ${formatBRL(LIST_PRICE)})` : "";
   return (
     <div className="mx-auto w-full max-w-6xl px-4">
+      <script type="application/ld+json" dangerouslySetInnerHTML={jsonLd(structuredData())} />
       {/* Hero */}
       <section className="grid items-center gap-8 py-8 md:grid-cols-[1.1fr_1fr] md:gap-10 md:py-24">
         <div className="space-y-6">
@@ -57,6 +94,9 @@ export default async function Home() {
             </Button>
             <Button size="lg" variant="outline" className="h-11 px-5" nativeButton={false} render={<a href="#precos" />}>
               Ver preço
+            </Button>
+            <Button size="lg" variant="ghost" className="h-11 px-5" nativeButton={false} render={<Link href="/exemplos" />}>
+              Ver exemplos
             </Button>
           </div>
           <p className="text-sm text-muted-foreground">

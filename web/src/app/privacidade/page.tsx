@@ -5,7 +5,7 @@ import { SELLER } from "@/lib/seller";
 // gerada na hora: página fixa fica presa no cache da frente do site (ver lib/assets.ts)
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Política de privacidade · Retro Avatar" };
+export const metadata = { title: "Política de privacidade · Retro Avatar", alternates: { canonical: "/privacidade" } };
 
 export default function PrivacidadePage() {
   return (

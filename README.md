@@ -46,6 +46,7 @@ Antes, preencha o `web/.env` (todas as variáveis estão comentadas no `.env.exa
 | Storage | `STORAGE_DRIVER=squarecloud`, `SQUARECLOUD_BLOB_API_KEY` | Square Cloud → Segurança (escopos blob:read e blob:write) |
 | Geração das imagens | `PIPELINE_DRIVER=openai`, `OPENAI_API_KEY` | platform.openai.com → API keys |
 | E-mail | `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM` | Resend |
+| Contador de visitas (opcional) | `CF_WEB_ANALYTICS_TOKEN` | Cloudflare Web Analytics |
 | Vendas no Discord (opcional) | `DISCORD_SALES_WEBHOOK_URL` | cada venda e reembolso, com o valor |
 | Alertas (opcional) | `DISCORD_WEBHOOK_URL` ou `TELEGRAM_*` | |
 

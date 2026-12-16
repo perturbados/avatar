@@ -3,7 +3,11 @@ import { CreateOrderForm } from "@/components/create-order-form";
 import { ADMIN_PACKAGE_PRICE_CENTS, PACKAGE_PRICE_CENTS } from "@/lib/catalog";
 import { env } from "@/lib/env";
 
-export const metadata = { title: "Criar personagem · Retro Avatar" };
+export const metadata = {
+  title: "Criar personagem · Retro Avatar",
+  description: "Envie sua foto, pague o pacote e receba seu personagem de PS2 em cerca de 1 minuto.",
+  alternates: { canonical: "/criar" },
+};
 
 export default async function CriarPage() {
   await connection();

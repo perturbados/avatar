@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { MyOrders } from "@/components/my-orders";
 
-export const metadata = { title: "Meus pedidos · Retro Avatar" };
+export const metadata = { title: "Meus pedidos · Retro Avatar", robots: { index: false, follow: false } };
 
 export default async function PedidosPage() {
   // Montada a cada acesso, como as outras páginas: um HTML pré-gerado no build ficou preso numa versão

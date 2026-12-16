@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { OrderView } from "@/components/order/order-view";
 
-export const metadata = { title: "Seu pedido · Retro Avatar" };
+export const metadata = { title: "Seu pedido · Retro Avatar", robots: { index: false, follow: false } };
 
 export default async function PedidoPage({ params }: PageProps<"/pedido/[id]">) {
   await connection();

@@ -6,7 +6,7 @@ import { SELLER } from "@/lib/seller";
 // gerada na hora: página fixa fica presa no cache da frente do site (ver lib/assets.ts)
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Termos de uso · Retro Avatar" };
+export const metadata = { title: "Termos de uso · Retro Avatar", alternates: { canonical: "/termos" } };
 
 export default function TermosPage() {
   const price = formatBRL(PACKAGE_PRICE_CENTS);
