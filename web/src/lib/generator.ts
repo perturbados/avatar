@@ -12,7 +12,7 @@ import { ASPECT_INFO, type Aspect, type Outfit, type Pose } from "@/lib/catalog"
  * rosto real da foto não "vaza" para as imagens.
  *
  * Os prompts foram calibrados em experiments/teste_prompt.py: o estilo é o
- * prompt escolhido pelo dono (PS2, terror, grão de filme); a ficha descreve o rosto como modelo de PS2
+ * prompt escolhido pelo dono (PS2, grão de filme, tons frios, sem clima de terror); a ficha descreve o rosto como modelo de PS2
  * (cabeça e corpo com pouquíssimos polígonos, detalhes só na textura pintada em baixa resolução, proporção de adulto) porque, de corpo inteiro, ele tende a sair realista.
  */
 
@@ -27,8 +27,11 @@ export class GenerationError extends Error {
 
 const STYLE =
   "Turn this photo into a PS2-era 3D character model in the style of Fatal Frame. Low-poly model with " +
-  "clearly visible textures and old-game shaders, retro PS2 render, low-poly graphics. Strong film grain, vignette, " +
-  "desaturated cold tones, no scratches, no dust, no lines over the image. ";
+  "clearly visible textures and old-game shaders, retro PS2 render, low-poly graphics. Strong film grain, light " +
+  "vignette, desaturated cold tones, no scratches, no dust, no lines over the image. Only the character model " +
+  "follows that game's style: the mood is NOT horror. No ghosts, no creepy, eerie or threatening atmosphere, no " +
+  "abandoned or haunted places, no darkness; a calm, pleasant everyday atmosphere with soft natural light, " +
+  "keeping the desaturated cold color palette. ";
 
 const OUTFIT_PROMPT: Record<Outfit, string> = {
   auto:

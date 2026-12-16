@@ -44,7 +44,7 @@ export default async function Home() {
             Vire um personagem de PS2
           </h1>
           <p className="max-w-prose text-lg text-muted-foreground">
-            Envie uma foto e receba o seu <b className="text-foreground">personagem 3D de PS2</b>, com clima de terror dos anos 2000 e a sua
+            Envie uma foto e receba o seu <b className="text-foreground">personagem 3D de PS2</b>, com cara de jogo dos anos 2000 e a sua
             cara, já com poses prontas para postar. Depois é só descrever uma cena que ele aparece nela:{" "}
             <b className="text-foreground">poses do seu jeito</b>, sempre o mesmo personagem.
           </p>

@@ -23,8 +23,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 STYLE = (
     "Turn this photo into a PS2-era 3D character model in the style of Fatal Frame. Low-poly model with "
-    "clearly visible textures and old-game shaders, retro PS2 render, low-poly graphics. Strong film grain, vignette, "
-    "desaturated cold tones, no scratches, no dust, no lines over the image. "
+    "clearly visible textures and old-game shaders, retro PS2 render, low-poly graphics. Strong film grain, light "
+    "vignette, desaturated cold tones, no scratches, no dust, no lines over the image. Only the character model "
+    "follows that game's style: the mood is NOT horror. No ghosts, no creepy, eerie or threatening atmosphere, no "
+    "abandoned or haunted places, no darkness; a calm, pleasant everyday atmosphere with soft natural light, "
+    "keeping the desaturated cold color palette. "
 )
 SHEET = STYLE + (
     "The face must look like an early PS2 game character, NOT a photo: a VERY low-polygon head, blocky and "
