@@ -340,6 +340,22 @@ export async function isOutfitText(text: string): Promise<boolean> {
  * Moderação do texto antes de gastar crédito. Retorna true se o texto foi barrado.
  * Se a moderação estiver fora do ar, deixa passar: o próprio gerador de imagens também modera.
  */
+/**
+ * Categorias da moderação que barram o texto. Ação e armas ("atirando de AK-47", "em pose de luta") passam:
+ * "violence" e "illicit" ficam de fora de propósito. Sangue/gore (violence/graphic) continua barrado.
+ */
+const BLOCKED_CATEGORIES = [
+  "sexual",
+  "sexual/minors",
+  "hate",
+  "hate/threatening",
+  "harassment/threatening",
+  "self-harm",
+  "self-harm/intent",
+  "self-harm/instructions",
+  "violence/graphic",
+];
+
 export async function isTextFlagged(text: string) {
   const e = env();
   if (e.PIPELINE_DRIVER !== "openai") return /\b(nud[ea]s?|pelad[oa]|sexo)\b/i.test(text);
@@ -354,8 +370,9 @@ export async function isTextFlagged(text: string) {
       console.warn(`[openai] moderação indisponível (${res.status})`);
       return false;
     }
-    const data = (await res.json()) as { results?: { flagged?: boolean }[] };
-    return !!data.results?.[0]?.flagged;
+    const data = (await res.json()) as { results?: { categories?: Record<string, boolean> }[] };
+    const cats = data.results?.[0]?.categories ?? {};
+    return BLOCKED_CATEGORIES.some((c) => cats[c]);
   } catch (err) {
     console.warn("[openai] moderação indisponível", err);
     return false;
