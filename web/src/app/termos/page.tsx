@@ -3,6 +3,9 @@ import { LegalPage } from "@/components/legal-page";
 import { IMAGES_PER_PACKAGE, PACKAGE_PRICE_CENTS, formatBRL } from "@/lib/catalog";
 import { SELLER } from "@/lib/seller";
 
+// gerada na hora: página fixa fica presa no cache da frente do site (ver lib/assets.ts)
+export const dynamic = "force-dynamic";
+
 export const metadata = { title: "Termos de uso · Retro Avatar" };
 
 export default function TermosPage() {

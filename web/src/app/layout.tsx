@@ -3,6 +3,7 @@ import { Geist, Geist_Mono, Press_Start_2P } from "next/font/google";
 import { SiteHeader } from "@/components/site-header";
 import { Toaster } from "@/components/ui/sonner";
 import Link from "next/link";
+import { ASSETS } from "@/lib/assets";
 import { SELLER } from "@/lib/seller";
 import "./globals.css";
 
@@ -14,6 +15,13 @@ export const metadata: Metadata = {
   title: "Retro Avatar · Vire um personagem de PS2",
   description:
     "Envie uma foto e vire um personagem de PS2. Monte 3 imagens do seu jeito: pose, fundo e roupa, e baixe o personagem recortado em PNG.",
+  icons: {
+    icon: [
+      { url: ASSETS.favicon, sizes: "48x48", type: "image/x-icon" },
+      { url: ASSETS.icon512, sizes: "512x512", type: "image/png" },
+    ],
+    apple: { url: ASSETS.appleIcon, sizes: "180x180", type: "image/png" },
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

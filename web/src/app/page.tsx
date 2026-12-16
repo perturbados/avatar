@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ASSETS } from "@/lib/assets";
 import { connection } from "next/server";
 import { ArrowRight, Box, Camera, CreditCard, Sparkles, Wand2 } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
@@ -74,7 +75,7 @@ export default async function Home() {
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={`/exemplos/personagem-${i + 1}.png`}
+                src={ASSETS.examples[i]}
                 alt="Exemplo de personagem de PS2 criado pelo Retro Avatar"
                 className="h-full w-full object-contain object-bottom"
               />
