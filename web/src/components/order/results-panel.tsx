@@ -196,6 +196,7 @@ function CustomPoses({
   const [outfitText, setOutfitText] = useState("");
   const [aspect, setAspect] = useState<Aspect>("portrait");
   const [partner, setPartner] = useState<string | null>(null);
+  const chosen = order.partners.find((p) => p.id === partner) ?? null;
   const [sending, setSending] = useState(false);
   const [buying, setBuying] = useState(false);
   const busy = order.status === "processing";
@@ -277,32 +278,36 @@ function CustomPoses({
                     checked={partner === null}
                     disabled={off}
                     onClick={() => setPartner(null)}
-                    label="Só este personagem"
+                    label={
+                      order.name ? `Só ${order.name}` : "Só este personagem"
+                    }
+                    caption={order.name || "Só este"}
                   >
                     {order.results && <Thumb src={order.results.sheet.url} />}
                   </WhoOption>
-                  {order.partners.map((p, i) => (
-                    <WhoOption
-                      key={p.id}
-                      checked={partner === p.id}
-                      disabled={off}
-                      onClick={() => setPartner(p.id)}
-                      label={`Junto com o personagem ${i + 1}`}
-                    >
-                      {order.results && <Thumb src={order.results.sheet.url} />}
-                      <span className="self-center text-muted-foreground">
-                        +
-                      </span>
-                      <Thumb src={p.sheet_url} />
-                    </WhoOption>
-                  ))}
+                  {order.partners.map((p, i) => {
+                    const other = p.name || `Personagem ${i + 2}`;
+                    return (
+                      <WhoOption
+                        key={p.id}
+                        checked={partner === p.id}
+                        disabled={off}
+                        onClick={() => setPartner(p.id)}
+                        label={`Junto com ${other}`}
+                        caption={`+ ${other}`}
+                      >
+                        {order.results && (
+                          <Thumb src={order.results.sheet.url} />
+                        )}
+                        <span className="self-center text-muted-foreground">
+                          +
+                        </span>
+                        <Thumb src={p.sheet_url} />
+                      </WhoOption>
+                    );
+                  })}
                 </div>
-                {partner && (
-                  <p className="text-xs text-muted-foreground">
-                    Os dois saem juntos na mesma imagem. Descreva a pose dos
-                    dois (ex.: &quot;os dois de costas um para o outro&quot;).
-                  </p>
-                )}
+                {chosen && <DuoHint me={order.name} other={chosen.name} />}
               </div>
             )}
             <div className="space-y-2">
@@ -488,17 +493,45 @@ function CustomPoses({
   );
 }
 
+/** Dica da pose em dupla: com os dois nomes, mostra que dá para chamar cada um pelo nome. */
+function DuoHint({ me, other }: { me: string | null; other: string | null }) {
+  if (me && other) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        Os dois saem juntos na mesma imagem. Chame cada um pelo nome na pose
+        (ex.: &quot;{me} do lado esquerdo apertando a mão de {other}, do lado
+        direito&quot;).
+      </p>
+    );
+  }
+  return (
+    <p className="text-xs text-muted-foreground">
+      Os dois saem juntos na mesma imagem. Descreva a pose dos dois (ex.:
+      &quot;os dois de costas um para o outro&quot;). Para chamar cada um pelo
+      nome, dê um nome{" "}
+      {me
+        ? "ao outro personagem"
+        : other
+          ? "a este personagem (no lápis, no topo da página)"
+          : "aos dois personagens (no lápis, no topo da página de cada um)"}
+      .
+    </p>
+  );
+}
+
 function WhoOption({
   checked,
   disabled,
   onClick,
   label,
+  caption,
   children,
 }: {
   checked: boolean;
   disabled: boolean;
   onClick: () => void;
   label: string;
+  caption: string;
   children: React.ReactNode;
 }) {
   return (
@@ -511,11 +544,12 @@ function WhoOption({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "flex gap-1 rounded-lg border bg-card p-1.5 transition-colors hover:border-primary/60 disabled:cursor-not-allowed disabled:opacity-50",
+        "flex max-w-40 flex-col items-center gap-1 rounded-lg border bg-card p-1.5 transition-colors hover:border-primary/60 disabled:cursor-not-allowed disabled:opacity-50",
         checked && "border-primary ring-1 ring-primary",
       )}
     >
-      {children}
+      <span className="flex gap-1">{children}</span>
+      <span className="w-full truncate text-center text-xs">{caption}</span>
     </button>
   );
 }

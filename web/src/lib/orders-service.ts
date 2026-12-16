@@ -356,12 +356,16 @@ export async function requestCustomPose(order: Order, user: SessionUser, input: 
     if (outfitText.length > OUTFIT_TEXT_MAX_CHARS) throw new UserError(`Use no máximo ${OUTFIT_TEXT_MAX_CHARS} caracteres na roupa.`);
   }
   let partner: { orderId: string; sheetAttempt: number } | null = null;
+  let partnerName: string | null = null;
   if (input.partnerOrderId) {
     const p = input.partnerOrderId === order.id ? null : await repo.getOrder(input.partnerOrderId);
     if (!usableCharacter(p, user.id)) throw new UserError("Esse personagem não pode entrar na imagem.");
     partner = { orderId: p.id, sheetAttempt: p.result_attempt };
+    partnerName = p.name ?? null;
   }
-  const all = [prompt, background, outfitText].filter(Boolean).join("\n");
+  // nomes dos pedidos: na dupla, a pose pode chamar cada um pelo nome ("o Rafão à esquerda...")
+  const names = partner ? { first: order.name ?? null, second: partnerName } : undefined;
+  const all = [prompt, background, outfitText, names?.first, names?.second].filter(Boolean).join("\n");
   const [flagged, outfitOk] = await Promise.all([isTextFlagged(all), outfitText ? isOutfitText(outfitText) : true]);
   if (flagged) throw new UserError("Essa descrição não passou no nosso filtro de conteúdo. Tente outra.");
   if (!outfitOk) throw new UserError("O campo de roupa deve descrever só a roupa (ex.: jaqueta jeans e tênis branco).");
@@ -397,7 +401,7 @@ export async function requestCustomPose(order: Order, user: SessionUser, input: 
   });
 
   startCustomPose(
-    { orderId: order.id, requestId: id, sheetAttempt: order.result_attempt, prompt, background, look, outfitText, aspect, partner },
+    { orderId: order.id, requestId: id, sheetAttempt: order.result_attempt, prompt, background, look, outfitText, aspect, partner, names },
     {
       async completed() {
         await repo.completePoseRequest(id);
@@ -455,7 +459,7 @@ export type PublicOrder = {
   /** Desistência: se o dono ainda pode pedir reembolso (regra em refundCheck). */
   refund: { eligible: boolean; reason: string | null };
   /** Outros personagens do cliente que podem aparecer junto numa imagem deste (só para o dono). */
-  partners: { id: string; sheet_url: string }[];
+  partners: { id: string; name: string | null; sheet_url: string }[];
   pose_pack: { size: number; price_cents: number };
   mock_payment: boolean;
   free_grant: boolean;
@@ -526,7 +530,7 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
   if (order.kind === "character" && opts.details && viewer?.id === order.user_id) {
     const mine = (await repo.listByUser(order.user_id)).filter((o) => o.id !== order.id && usableCharacter(o, order.user_id));
     partners = await Promise.all(
-      mine.map(async (o) => ({ id: o.id, sheet_url: await st.presignGet(keys.sheet(o.id, o.result_attempt!), ttl) })),
+      mine.map(async (o) => ({ id: o.id, name: o.name ?? null, sheet_url: await st.presignGet(keys.sheet(o.id, o.result_attempt!), ttl) })),
     );
   }
 

@@ -50,7 +50,7 @@ export type PublicOrder = {
   results: { sheet: ImageLink; poses: (ImageLink & { pose: Pose })[] } | null;
   custom_poses: CustomPose[];
   credits_balance: number;
-  partners: { id: string; sheet_url: string }[];
+  partners: { id: string; name: string | null; sheet_url: string }[];
   refund: { eligible: boolean; reason: string | null };
   pose_pack: { size: number; price_cents: number };
   mock_payment: boolean;

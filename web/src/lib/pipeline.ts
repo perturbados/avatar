@@ -151,6 +151,8 @@ export type ImageRequest = {
   aspect: Aspect;
   /** Outro personagem do cliente que aparece junto. */
   partner?: { orderId: string; sheetAttempt: number } | null;
+  /** Nomes dos personagens (do pedido), para a pose em dupla poder chamar cada um pelo nome. */
+  names?: { first: string | null; second: string | null };
 };
 
 const ASPECT_MOCK: Record<Aspect, [number, number]> = { portrait: [384, 576], square: [480, 480], landscape: [576, 384] };
@@ -181,7 +183,7 @@ export function startCustomPose(input: ImageRequest, hooks: PoseHooks) {
       cutout = renderMockPng("custom", { background: false });
       if (partnerSheet) cutout = sideBySide(cutout, renderMockPng("sheet", { background: false }));
     } else {
-      cutout = await limited(() => generateCharacterCutout(sheet, input.prompt, input.look, input.outfitText, partnerSheet));
+      cutout = await limited(() => generateCharacterCutout(sheet, input.prompt, input.look, input.outfitText, partnerSheet, input.names));
     }
     let background: Buffer;
     try {

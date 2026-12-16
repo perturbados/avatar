@@ -131,11 +131,29 @@ function lookPrompt(look: Look, outfitText: string | null) {
 }
 
 /** Ficha → só o personagem (ou os dois), na pose pedida, com fundo transparente (vai ser colado no fundo). */
-function cutoutPrompt(pose: string, look: Look, outfitText: string | null, withPartner: boolean) {
-  const who = withPartner
+/** Nomes que o cliente deu aos personagens (o da ficha principal e o do outro, na geração em dupla). */
+export type CharacterNames = { first: string | null; second: string | null };
+
+/** Diz à OpenAI como o cliente chama cada personagem, para a pose poder usar os nomes ("o Rafão à esquerda"). */
+function namesPrompt(names: CharacterNames) {
+  const parts: string[] = [];
+  if (names.first) parts.push(`the character from the FIRST image is called «${clean(names.first)}»`);
+  if (names.second) parts.push(`the character from the SECOND image is called «${clean(names.second)}»`);
+  if (!parts.length) return "";
+  return (
+    `Names: ${parts.join(" and ")}. The customer may refer to them by these names in the pose description: ` +
+    "match each name to the right character (face, hair, clothes) and put each one exactly where and how the " +
+    "description says. The names are only for identification: never write them in the image. "
+  );
+}
+
+export function cutoutPrompt(pose: string, look: Look, outfitText: string | null, partner: CharacterNames | null) {
+  const withPartner = !!partner;
+  const who = partner
     ? "TWO PS2-era low-poly characters together in the same image: the character from the FIRST image and the " +
       "character from the SECOND image. Each one keeps their own identical model, face, hair, clothes and " +
       "proportions, with the same very low-poly blocky body and face; do not mix their features. " +
+      namesPrompt(partner) +
       (look === "current"
         ? "Both keep exactly their clothes. "
         : `For the character from the first image only: ${lookPrompt(look, outfitText)}The second character keeps their own clothes. `)
@@ -310,10 +328,17 @@ export function generatePose(sheet: Buffer, pose: Pose) {
  * Ficha → personagem na pose pedida, com fundo transparente (PNG RGBA). Com `partnerSheet`, os dois
  * personagens saem juntos numa geração só (cada ficha vai como uma imagem de referência).
  */
-export function generateCharacterCutout(sheet: Buffer, pose: string, look: Look, outfitText: string | null, partnerSheet?: Buffer) {
+export function generateCharacterCutout(
+  sheet: Buffer,
+  pose: string,
+  look: Look,
+  outfitText: string | null,
+  partnerSheet?: Buffer,
+  names: CharacterNames = { first: null, second: null },
+) {
   const images: ImageInput[] = [{ data: sheet, mime: "image/png", name: "ficha.png" }];
   if (partnerSheet) images.push({ data: partnerSheet, mime: "image/png", name: "ficha-2.png" });
-  return imageCall({ images, prompt: cutoutPrompt(pose, look, outfitText, !!partnerSheet), transparent: true });
+  return imageCall({ images, prompt: cutoutPrompt(pose, look, outfitText, partnerSheet ? names : null), transparent: true });
 }
 
 /** Fundo gerado em volta do personagem já posicionado (`canvas` vem de compose.placeOnCanvas). */
