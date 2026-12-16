@@ -9,9 +9,9 @@ const mono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 const pixel = Press_Start_2P({ variable: "--font-pixel", weight: "400", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Retro Avatar · Vire um personagem low poly",
+  title: "Retro Avatar · Vire um personagem de PS2",
   description:
-    "Envie uma foto e vire um personagem low poly: poses prontas para compartilhar e novas poses do seu jeito, é só descrever a cena.",
+    "Envie uma foto e vire um personagem de PS2: poses prontas para compartilhar e novas poses do seu jeito, é só descrever a cena.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

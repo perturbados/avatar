@@ -11,8 +11,9 @@ import type { Outfit, Pose } from "@/lib/catalog";
  * pedida depois pelo cliente, parte da ficha, nunca da foto: assim o personagem fica igual em todas e o
  * rosto real da foto não "vaza" para as imagens.
  *
- * Os prompts foram calibrados em pipeline/experiments/gptimg/teste_v3_lowpoly.py: eles descrevem a técnica
- * (facetas de polígono, textura pintada no rosto) em vez de um "estilo", que é o que mantém o visual low poly.
+ * Os prompts foram calibrados em pipeline/experiments/gptimg/teste_v4_fatalframe.py (variante F): o estilo é o
+ * prompt escolhido pelo dono (PS2, terror, grão de filme); a ficha descreve o rosto como modelo de PS2
+ * (cabeça e corpo com pouquíssimos polígonos, detalhes só na textura pintada em baixa resolução, proporção de adulto) porque, de corpo inteiro, ele tende a sair realista.
  */
 
 export class GenerationError extends Error {
@@ -25,19 +26,9 @@ export class GenerationError extends Error {
 }
 
 const STYLE =
-  "A clean low-poly 3D character model, rendered crisp and sharp. Clearly visible flat polygon facets on " +
-  "the body, clothes, hair and shoes, with simple geometric shapes: hair made of a few chunky faceted " +
-  "locks, hands as simple low-poly shapes, shoes as faceted blocks. Clean solid colors with subtle " +
-  "flat-shaded facets, soft even studio lighting, high resolution, sharp clean edges, no noise, no grain, " +
-  "no blur, no dithering, no pixelation. The face is a simple low-poly head with a cute, clean painted " +
-  "face texture: simple stylized eyes, eyebrows and lips, friendly and charming, NOT a photograph, NOT " +
-  "photorealistic skin, no pores. Slightly cute proportions (head a little bigger than real), but still a " +
-  "person, not a chibi. ";
-
-const NEGATIVE =
-  "It must NOT look like a smooth modern render, clay, Pixar, a toy figure, anime art, concept art or an " +
-  "illustration: no smooth curved surfaces, no subsurface skin, no detailed cloth folds, no realistic " +
-  "textures, no big painted anime eyes, no photographic face.";
+  "Turn this photo into a PS2-era 3D character model in the style of Fatal Frame. Low-poly model with " +
+  "clearly visible textures and old-game shaders, retro PS2 render, low-poly graphics. Strong film grain, " +
+  "film scratches, vignette, desaturated cold tones. ";
 
 const OUTFIT_PROMPT: Record<Outfit, string> = {
   auto:
@@ -55,22 +46,27 @@ const OUTFIT_PROMPT: Record<Outfit, string> = {
 function sheetPrompt(outfit: Outfit) {
   return (
     STYLE +
-    "The character is the person from the photo, faithfully adapted and clearly recognizable. " +
-    "LIKENESS: same gender, same face shape, skin tone, exact hair color (do not lighten or darken it), " +
-    "hairstyle and length, facial hair, eyebrows and expression. Keep the person's real apparent AGE: do " +
-    "not make them look younger; for a middle-aged or older person keep a few simple painted lines for " +
-    "wrinkles, eye bags or nasolabial folds, and their real face proportions. Keep distinctive marks such " +
-    "as moles. " +
-    "ACCESSORIES: keep only what the person is actually wearing as style: glasses, earrings, piercings, " +
-    "necklaces, hats. IGNORE earbuds, headphones, phones, cups and any object they are holding: the " +
-    "character has none of them. " +
-    "TATTOOS: draw a tattoo ONLY where the photo clearly shows one, in the same place; every skin area " +
-    "that is not visible in the photo has NO tattoos. Never invent tattoos. " +
-    "OUTFIT: same top as in the photo, with its color and type. If the photo does not show the whole body, " +
+    "The face must look like an early PS2 game character, NOT a photo: a VERY low-polygon head, blocky and " +
+    "angular, built from only a few large flat faces; a squared jaw and chin, the nose a simple wedge, ears as " +
+    "flat shapes, hair made of a few big chunky textured planes. Almost all facial detail (eyes, brows, lips, " +
+    "beard) comes from a blurry low-resolution painted texture, not from the geometry; simplified features, " +
+    "flat baked lighting, slightly soft texture, no realistic skin, no pores, no photographic detail. " +
+    "The body follows the same logic as the face: a VERY low-polygon body, blocky and angular, built from " +
+    "only a few large flat faces with visible hard edges. Arms, legs and torso are simple faceted segments " +
+    "(like boxes and prisms), hands are simple mitten-like blocks with barely separated fingers, shoes are " +
+    "chunky blocks. Clothes are simple rigid shapes with no real 3D folds: wrinkles, seams, prints and " +
+    "fabric detail are only painted in a blurry low-resolution texture, not modeled. " +
+    "Realistic adult proportions: the head is normal size for the body (about one seventh of the full " +
+    "height), NOT big-headed, not chibi, with a proper neck and shoulders as wide as a real adult's. The head " +
+    "stays as simple as described, well shaped and good looking, not a cube. " +
+    "Keep the person clearly recognizable: same gender, face shape, skin tone, exact hair color, hairstyle, " +
+    "facial hair, glasses and real apparent age. Keep earrings, piercings, necklaces and hats they wear. " +
+    "Ignore earbuds, headphones, phones and held objects: the character has none. Draw tattoos only where the " +
+    "photo clearly shows one; never invent tattoos. Same top as in the photo; if the photo does not show the " +
+    "whole body, " +
     OUTFIT_PROMPT[outfit] +
-    " Character model sheet: full body from head to feet, front view, standing in a relaxed neutral pose " +
-    "with arms slightly away from the body, plain light grey background, no text. " +
-    NEGATIVE
+    " Show the full body from head to feet, standing in a relaxed pose, camera at a medium distance, in a " +
+    "PS2-era low-poly environment inspired by the photo's setting. No text."
   );
 }
 
@@ -89,14 +85,12 @@ const SCENES: Record<Pose, string> = {
 
 function scenePrompt(scene: string) {
   return (
-    "The SAME low-poly character from the image, with the identical model, face, hair, clothes, colors and " +
-    "proportions, now " +
+    "The SAME PS2-era low-poly character from the image, with the identical model, face, hair, clothes and " +
+    "proportions, the same very low-poly blocky body and face, now " +
     scene +
-    ". The background is also clean low-poly 3D, with simple faceted shapes and solid colors, matching the " +
-    "character. " +
+    ". The scene is also a PS2-era low-poly 3D environment. " +
     STYLE +
-    "Keep the character exactly the same. No text. " +
-    NEGATIVE
+    "Keep the character exactly the same. No text."
   );
 }
 

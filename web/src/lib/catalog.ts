@@ -43,13 +43,13 @@ export const PACKAGE_INFO: Record<
     label: "Personagem",
     poses: ["portrait", "hero", "victory", "skate"],
     credits: 3,
-    bullets: ["Seu personagem low poly", "4 poses prontas em PNG", "3 poses do seu jeito (você descreve a cena)"],
+    bullets: ["Seu personagem de PS2", "4 poses prontas em PNG", "3 poses do seu jeito (você descreve a cena)"],
   },
   complete: {
     label: "Personagem Completo",
     poses: POSES,
     credits: 10,
-    bullets: ["Seu personagem low poly", "8 poses prontas em PNG", "10 poses do seu jeito (você descreve a cena)"],
+    bullets: ["Seu personagem de PS2", "8 poses prontas em PNG", "10 poses do seu jeito (você descreve a cena)"],
   },
 };
 

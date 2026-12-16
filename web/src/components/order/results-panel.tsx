@@ -15,7 +15,7 @@ async function share(url: string, filename: string) {
     const blob = await (await fetch(url)).blob();
     const file = new File([blob], filename, { type: blob.type || "image/png" });
     if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: "Meu personagem low poly", text: "Virei personagem low poly! 🎮" });
+      await navigator.share({ files: [file], title: "Meu personagem de PS2", text: "Virei personagem de PS2! 🎮" });
       return;
     }
   } catch (err) {

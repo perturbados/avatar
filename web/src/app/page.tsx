@@ -12,7 +12,7 @@ import { LowPolyFigure } from "@/components/lowpoly-figure";
 const STEPS = [
   { icon: Camera, title: "Envie uma foto", text: "Uma selfie com boa luz e o rosto visível já basta." },
   { icon: CreditCard, title: "Escolha e pague", text: "Personagem ou Personagem Completo. Pix ou cartão pelo Mercado Pago." },
-  { icon: Sparkles, title: "Vire low poly", text: "Criamos o seu personagem e as primeiras poses em uns 2 minutos." },
+  { icon: Sparkles, title: "Vire personagem de PS2", text: "Criamos o seu personagem e as primeiras poses em uns 2 minutos." },
   { icon: Wand2, title: "Poses do seu jeito", text: "Descreva qualquer cena e o seu personagem aparece nela, sempre igual." },
 ];
 
@@ -38,13 +38,13 @@ export default async function Home() {
       <section className="grid items-center gap-10 py-16 md:grid-cols-[1.1fr_1fr] md:py-24">
         <div className="space-y-6">
           <Badge variant="outline" className="border-primary/40 text-primary">
-            Foto → personagem low poly
+            Foto → personagem de PS2
           </Badge>
           <h1 className="font-heading text-2xl leading-relaxed text-balance md:text-3xl md:leading-relaxed glow">
-            Vire um personagem low poly
+            Vire um personagem de PS2
           </h1>
           <p className="max-w-prose text-lg text-muted-foreground">
-            Envie uma foto e receba o seu <b className="text-foreground">personagem 3D low poly</b>, nítido e com a sua
+            Envie uma foto e receba o seu <b className="text-foreground">personagem 3D de PS2</b>, com clima de terror dos anos 2000 e a sua
             cara, já com poses prontas para postar. Depois é só descrever uma cena que ele aparece nela:{" "}
             <b className="text-foreground">poses do seu jeito</b>, sempre o mesmo personagem.
           </p>
