@@ -72,19 +72,30 @@ function rng(seed: number) {
 
 /**
  * O personagem veio cortado (da cintura/peito pra cima, close)? Nesse caso o corpo encosta na borda de
- * baixo do recorte, em vez de terminar nos pés com espaço transparente embaixo.
+ * baixo do recorte E é largo ali (tronco cortado). Corpo inteiro às vezes também encosta na borda, mas só
+ * com os pés, que ocupam pouco da largura (medido: pés ~3–5%, corte na barriga ~70%).
  */
 function isCroppedAtBottom(img: PNG, box: Box) {
-  return box.y + box.h >= img.height - Math.max(2, Math.round(img.height * 0.004));
+  if (box.y + box.h < img.height - Math.max(2, Math.round(img.height * 0.004))) return false;
+  let widest = 0;
+  for (let y = Math.max(box.y, box.y + box.h - 3); y < box.y + box.h; y++) {
+    let n = 0;
+    for (let x = box.x; x < box.x + box.w; x++) if (alphaOf(img.data[(y * img.width + x) * 4 + 3]) > 0) n++;
+    widest = Math.max(widest, n);
+  }
+  return widest / box.w >= 0.35;
 }
 
 /**
- * Cola o personagem sobre o fundo, centralizado. Corpo inteiro: ~86% da altura, apoiado perto da base.
+ * Desenha o personagem em `target`, centralizado. Corpo inteiro: ~86% da altura, apoiado perto da base.
  * Enquadramento fechado (cortado embaixo): maior, encostado na borda de baixo, como num retrato.
- * Devolve o PNG final no tamanho do fundo.
+ * A posição depende só do tamanho de `target` e do personagem: a tela da geração do fundo e a montagem
+ * final usam a MESMA conta, então o personagem cai exatamente no mesmo lugar nas duas.
+ *
+ * `onto: "opaque"` mistura com o fundo (e põe um grão leve); `"transparent"` grava cor e alfa do personagem.
  */
-export function composeOnBackground(background: Buffer, character: Buffer): Buffer {
-  const bg = PNG.sync.read(background);
+function drawCharacter(target: PNG, character: Buffer, onto: "opaque" | "transparent") {
+  const bg = target;
   const ch = PNG.sync.read(character);
   const box = visibleBox(ch);
   const cropped = isCroppedAtBottom(ch, box);
@@ -111,8 +122,13 @@ export function composeOnBackground(background: Buffer, character: Buffer): Buff
       sample(ch, box.x + (x + 0.5) / scale - 0.5, sy, px);
       const a = px[3];
       if (a <= 0) continue;
-      const grain = noise() * 7; // grão leve, como o do fundo
       const i = (ty * W + tx) * 4;
+      if (onto === "transparent") {
+        for (let c = 0; c < 3; c++) bg.data[i + c] = Math.max(0, Math.min(255, Math.round(px[c] / a)));
+        bg.data[i + 3] = Math.round(a * 255);
+        continue;
+      }
+      const grain = noise() * 7; // grão leve, como o do fundo
       for (let c = 0; c < 3; c++) {
         const fg = px[c] / a + grain;
         bg.data[i + c] = Math.max(0, Math.min(255, Math.round(fg * a + bg.data[i + c] * (1 - a))));
@@ -120,7 +136,30 @@ export function composeOnBackground(background: Buffer, character: Buffer): Buff
       bg.data[i + 3] = 255;
     }
   }
+}
+
+/** Cola o personagem sobre o fundo (mesma posição de `placeOnCanvas`). Devolve o PNG final no tamanho do fundo. */
+export function composeOnBackground(background: Buffer, character: Buffer): Buffer {
+  const bg = PNG.sync.read(background);
+  drawCharacter(bg, character, "opaque");
   return PNG.sync.write(bg, { colorType: 6 });
+}
+
+/**
+ * Tela transparente no tamanho final com o personagem já na posição em que vai ficar. Vai para a OpenAI
+ * como imagem e como máscara: ela preenche só a parte transparente, criando o fundo em volta dele.
+ */
+export function placeOnCanvas(character: Buffer, width: number, height: number): Buffer {
+  const canvas = new PNG({ width, height });
+  canvas.data.fill(0);
+  drawCharacter(canvas, character, "transparent");
+  return PNG.sync.write(canvas, { colorType: 6 });
+}
+
+/** Largura e altura de um PNG (para conferir se a geração veio no tamanho pedido). */
+export function pngSize(png: Buffer) {
+  const img = PNG.sync.read(png);
+  return { width: img.width, height: img.height };
 }
 
 /** Personagem para download: recortado rente (com uma margem) e com a opacidade arredondada. */

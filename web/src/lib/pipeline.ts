@@ -1,10 +1,17 @@
 import "server-only";
 import crypto from "node:crypto";
 import { env } from "@/lib/env";
-import { STAGE_LABEL, type Aspect, type Look, type Outfit, type Pose, type Stage } from "@/lib/catalog";
-import { composeOnBackground, sideBySide, tidyCutout } from "@/lib/compose";
+import { ASPECT_INFO, STAGE_LABEL, type Aspect, type Look, type Outfit, type Pose, type Stage } from "@/lib/catalog";
+import { composeOnBackground, placeOnCanvas, pngSize, sideBySide, tidyCutout } from "@/lib/compose";
 import type { Order, Outputs } from "@/lib/db/orders";
-import { GenerationError, generateBackground, generateCharacterCutout, generatePose, generateSheet } from "@/lib/generator";
+import {
+  GenerationError,
+  generateBackground,
+  generateCharacterCutout,
+  generateFittedBackground,
+  generatePose,
+  generateSheet,
+} from "@/lib/generator";
 import { renderMockPng } from "@/lib/mock-assets";
 import { keys, storage } from "@/lib/storage";
 
@@ -165,18 +172,35 @@ export function startCustomPose(input: ImageRequest, hooks: PoseHooks) {
       if (!partnerSheet) throw new GenerationError("internal", "ficha do segundo personagem não encontrada");
     }
     const place = input.background.trim() || `a calm everyday place that fits this pose: ${input.prompt}`;
+    // 1) o personagem na pose, com fundo transparente; 2) o fundo criado EM VOLTA dele, já posicionado
+    //    na tela final; 3) o PNG original é colado por cima, então o personagem não muda nada.
+    const [W, H] = (mock() ? ASPECT_MOCK[input.aspect] : ASPECT_INFO[input.aspect].size.split("x").map(Number)) as [number, number];
     let cutout: Buffer;
-    let background: Buffer;
     if (mock()) {
       await mockDelay();
       cutout = renderMockPng("custom", { background: false });
       if (partnerSheet) cutout = sideBySide(cutout, renderMockPng("sheet", { background: false }));
-      background = renderMockPng("custom", { figure: false, size: ASPECT_MOCK[input.aspect] });
     } else {
-      [cutout, background] = await Promise.all([
-        limited(() => generateCharacterCutout(sheet, input.prompt, input.look, input.outfitText, partnerSheet)),
-        limited(() => generateBackground(place, input.aspect)),
-      ]);
+      cutout = await limited(() => generateCharacterCutout(sheet, input.prompt, input.look, input.outfitText, partnerSheet));
+    }
+    let background: Buffer;
+    try {
+      const canvas = placeOnCanvas(cutout, W, H);
+      if (mock()) {
+        await mockDelay();
+        background = renderMockPng("custom", { figure: false, size: [W, H] });
+      } else {
+        background = await limited(() => generateFittedBackground(canvas, place, input.aspect));
+      }
+      const got = pngSize(background);
+      if (got.width !== W || got.height !== H) throw new Error(`fundo veio ${got.width}x${got.height}, esperado ${W}x${H}`);
+    } catch (err) {
+      if (err instanceof GenerationError && err.reason === "moderation") throw err;
+      // reserva: fundo gerado à parte (o encaixe fica pior, mas a imagem sai)
+      console.warn(`[pipeline] imagem ${input.requestId}: fundo encaixado falhou, usando fundo à parte`, err);
+      background = mock()
+        ? renderMockPng("custom", { figure: false, size: [W, H] })
+        : await limited(() => generateBackground(place, input.aspect));
     }
     let final: Buffer;
     let tidy: Buffer;

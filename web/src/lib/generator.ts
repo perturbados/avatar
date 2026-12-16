@@ -152,7 +152,27 @@ function cutoutPrompt(pose: string, look: Look, outfitText: string | null, withP
   );
 }
 
-/** Fundo sem ninguém, com espaço no centro para colar o personagem. */
+/**
+ * Fundo feito EM VOLTA do personagem já posicionado: a OpenAI preenche só a parte transparente, com o chão
+ * chegando nos pés, a parede onde ele encosta, a sombra e a luz combinando. O personagem que ela redesenhar
+ * é coberto depois pelo PNG original (validado em experiments/teste_fundo_encaixe.py).
+ */
+function fittedBackgroundPrompt(place: string, aspect: Aspect) {
+  return (
+    "Fill ONLY the transparent area of this image with a PS2-era low-poly 3D video game environment with clearly " +
+    "visible textures and old-game shaders, retro PS2 render. The character(s) already in the image must stay " +
+    "exactly as they are: do NOT draw any other person, character, body part, clothing or hair anywhere else. " +
+    "Build the scene around them and their pose: the floor meets their feet, anything they lean on, sit on or hold " +
+    "is placed exactly where their body touches it, perspective and eye-level camera match them, the light " +
+    "direction matches their shading, with a soft contact shadow. " +
+    `A ${FRAMING[aspect]} shot. The place, described by the customer (it may be in Portuguese): «` +
+    clean(place) +
+    "». No other people, no text. Strong film grain, light vignette, desaturated cold tones, a calm pleasant " +
+    "everyday atmosphere with soft natural light, not horror, no ghosts, no darkness."
+  );
+}
+
+/** Fundo sem ninguém, com espaço no centro para colar o personagem (reserva, se o fundo encaixado falhar). */
 function backgroundPrompt(place: string, aspect: Aspect) {
   return (
     "A PS2-era low-poly 3D video game environment with clearly visible textures and old-game shaders, retro PS2 " +
@@ -169,7 +189,7 @@ function backgroundPrompt(place: string, aspect: Aspect) {
 const API = "https://api.openai.com/v1";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-type ImageInput = { data: Buffer; mime: string; name: string };
+type ImageInput = { data: Buffer; mime: string; name: string; /** campo do formulário; padrão "image[]" */ field?: string };
 
 /**
  * POST multipart com o https nativo do Node. Não usa o `fetch` do servidor porque o Next o substitui
@@ -183,7 +203,7 @@ function postMultipart(url: string, token: string, fields: Record<string, string
   }
   for (const f of files) {
     parts.push(
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="image[]"; filename="${f.name}"\r\nContent-Type: ${f.mime}\r\n\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${f.field ?? "image[]"}"; filename="${f.name}"\r\nContent-Type: ${f.mime}\r\n\r\n`),
       f.data,
       Buffer.from("\r\n"),
     );
@@ -218,10 +238,10 @@ function postBody(url: string, token: string, body: Buffer, contentType: string,
   });
 }
 
-type ImageCall = { prompt: string; images?: ImageInput[]; size?: string; transparent?: boolean };
+type ImageCall = { prompt: string; images?: ImageInput[]; mask?: ImageInput; size?: string; transparent?: boolean };
 
 /** Com `images`: edição a partir das imagens de referência. Sem: geração só pelo texto. */
-async function imageCall({ prompt, images, size = ASPECT_INFO.portrait.size, transparent }: ImageCall): Promise<Buffer> {
+async function imageCall({ prompt, images, mask, size = ASPECT_INFO.portrait.size, transparent }: ImageCall): Promise<Buffer> {
   const e = env();
   const t0 = Date.now();
   let lastErr = "";
@@ -232,7 +252,7 @@ async function imageCall({ prompt, images, size = ASPECT_INFO.portrait.size, tra
       const fields: Record<string, string> = { model: e.OPENAI_IMAGE_MODEL, prompt, size, quality: e.OPENAI_IMAGE_QUALITY, n: "1" };
       if (transparent) Object.assign(fields, { background: "transparent", output_format: "png" });
       res = images?.length
-        ? await postMultipart(`${API}/images/edits`, e.OPENAI_API_KEY!, fields, images, 240_000)
+        ? await postMultipart(`${API}/images/edits`, e.OPENAI_API_KEY!, fields, mask ? [...images, { ...mask, field: "mask" }] : images, 240_000)
         : await postBody(`${API}/images/generations`, e.OPENAI_API_KEY!, Buffer.from(JSON.stringify({ ...fields, n: 1 })), "application/json", 240_000);
     } catch (err) {
       lastErr = `rede: ${String(err)}`;
@@ -289,6 +309,17 @@ export function generateCharacterCutout(sheet: Buffer, pose: string, look: Look,
   const images: ImageInput[] = [{ data: sheet, mime: "image/png", name: "ficha.png" }];
   if (partnerSheet) images.push({ data: partnerSheet, mime: "image/png", name: "ficha-2.png" });
   return imageCall({ images, prompt: cutoutPrompt(pose, look, outfitText, !!partnerSheet), transparent: true });
+}
+
+/** Fundo gerado em volta do personagem já posicionado (`canvas` vem de compose.placeOnCanvas). */
+export function generateFittedBackground(canvas: Buffer, place: string, aspect: Aspect) {
+  const img: ImageInput = { data: canvas, mime: "image/png", name: "cena.png" };
+  return imageCall({
+    images: [img],
+    mask: { ...img, name: "mascara.png" },
+    prompt: fittedBackgroundPrompt(place, aspect),
+    size: ASPECT_INFO[aspect].size,
+  });
 }
 
 /** Fundo da imagem, gerado à parte do personagem, já no formato escolhido. */
