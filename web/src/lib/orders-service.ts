@@ -332,7 +332,7 @@ export async function regenerate(orderId: string, rawNote?: string | null) {
   const order = await repo.getOrder(orderId);
   if (!order || order.kind !== "character") throw new UserError("Pedido não encontrado.");
   if (order.status !== "completed") throw new UserError("Só é possível gerar de novo um pedido concluído.");
-  if (order.regen_used >= FREE_REGENERATIONS) throw new UserError("A nova geração grátis já foi usada neste pedido.");
+  if (order.regen_used >= FREE_REGENERATIONS + (order.regen_bonus ?? 0)) throw new UserError("A nova geração grátis já foi usada neste pedido.");
   if (!order.input_key || order.input_deleted_at) throw new UserError("A foto original já foi apagada (prazo de privacidade).");
   // o que o cliente quer de diferente (opcional): mesmo filtro de conteúdo das poses
   const note = tidyText(rawNote ?? "") || null;
@@ -611,7 +611,7 @@ export async function toPublic(order: Order, viewer?: SessionUser | null, opts: 
     can_regenerate:
       order.kind === "character" &&
       order.status === "completed" &&
-      order.regen_used < FREE_REGENERATIONS &&
+      order.regen_used < FREE_REGENERATIONS + (order.regen_bonus ?? 0) &&
       !!order.input_key &&
       !order.input_deleted_at,
     is_regenerating: order.status === "processing" && order.regen_used > 0,

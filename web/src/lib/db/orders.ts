@@ -49,6 +49,8 @@ export interface Order {
   input_key: string | null;
   attempt: number;
   regen_used: number;
+  /** Novas gerações grátis extras liberadas (além de FREE_REGENERATIONS). */
+  regen_bonus: number;
   pipeline_call_id: string | null;
   stage: Stage | null;
   progress: number;

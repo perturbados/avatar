@@ -117,6 +117,7 @@ create table if not exists ${name} (
   input_key text,
   attempt integer not null default 0,
   regen_used integer not null default 0,
+  regen_bonus integer not null default 0,
   pipeline_call_id text,
   stage text,
   progress real not null default 0,
@@ -209,6 +210,14 @@ async function migrate(client: Db) {
   // versão da ficha (result_attempt) que já tem o personagem recortado em PNG
   // "Gerar de novo": o que o cliente pediu de diferente (vale para a geração em andamento)
   if (orderCols.size > 0 && !orderCols.has("regen_note")) await client.exec("alter table orders add column regen_note text");
+  // Novas gerações extras liberadas por você. Ao criar a coluna (roda uma vez só): +1 para quem já usou o
+  // "Gerar de novo" e ficou com a ficha do fluxo com erro (personagem duplicado), de 16/12/2026 20h14 em diante.
+  if (orderCols.size > 0 && !orderCols.has("regen_bonus")) {
+    await client.exec("alter table orders add column regen_bonus integer not null default 0");
+    await client.exec(
+      `update orders set regen_bonus = 1 where kind = 'character' and regen_used >= 1 and completed_at >= '2026-12-16T23:14:29Z'`,
+    );
+  }
   if (orderCols.size > 0 && !orderCols.has("sheet_cutout_attempt")) {
     await client.exec("alter table orders add column sheet_cutout_attempt integer");
   }
