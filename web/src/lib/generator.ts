@@ -176,12 +176,25 @@ const SCENES: Record<Pose, string> = {
   cafe: "sitting at a table in a cozy café, reading a book with a cup of coffee",
 };
 
+/**
+ * Estilo do CENÁRIO: realista com as limitações do PS2 (não "low-poly" de blocos, que a OpenAI vira Minecraft).
+ * O personagem continua com o estilo dele (STYLE / prompts do personagem).
+ */
+const ENV_STYLE =
+  "The environment looks like a REALISTIC place as rendered by a PlayStation 2 game engine that was aiming for " +
+  "photorealism (2001-2005 era): real-world shapes, proportions and materials, built from simple geometry with " +
+  "flat surfaces and few polygons, covered by photographic but low-resolution, slightly blurry textures; baked " +
+  "lighting, soft simple shadows, a little distance fog, slight texture shimmer. NOT blocky, NOT voxel, NOT " +
+  "Minecraft-like, NOT pixel art, NOT cartoon, no cubes for trees or plants: trees, plants and objects have " +
+  "their real shapes, just simplified with low-resolution textures. ";
+
 function scenePrompt(scene: string) {
   return (
     "The SAME PS2-era low-poly character from the image, with the identical model, face, hair, clothes and " +
     "proportions, the same very low-poly blocky body and face, now " +
     scene +
-    ". The scene is also a PS2-era low-poly 3D environment. " +
+    ". " +
+    ENV_STYLE +
     STYLE +
     "Keep the character exactly the same. No text."
   );
@@ -274,12 +287,15 @@ export function cutoutPrompt(
     (scene
       ? `The full scene in one ${FRAMING[scene.aspect]} image, with the place described by the customer (it may be ` +
         `in Portuguese): «${clean(scene.place)}». Build the place around ${withPartner ? "them" : "the character"} ` +
-        "as a PS2-era low-poly 3D video game environment, and let objects of the scene be in front of or behind " +
+        "as a PS2-era video game environment. " +
+        ENV_STYLE +
+        "Let objects of the scene be in front of or behind " +
         "the body wherever the description needs it (for example, sitting inside a car: the door, the window frame " +
         "and the steering wheel cover parts of the body). Where the feet show, they stand on the floor; the light on " +
         `the character matches the place, soft contact shadows. No other people besides ${withPartner ? "the two characters" : "the character"}, no text. Retro ` +
-        "PS2 render, low-poly graphics, clearly visible textures, strong film grain, light vignette, desaturated " +
-        "cold tones, light that fits the place, a calm pleasant everyday atmosphere, not horror."
+        "PS2 render: the character keeps their low-poly look, the place looks realistic within PS2 limits; strong " +
+        "film grain, light vignette, desaturated cold tones, light that fits the place, a calm pleasant everyday " +
+        "atmosphere, not horror."
       : `Only ${withPartner ? "the two characters" : "the character"}, isolated on a transparent background: no ` +
         "background, no floor, no ground shadow, no scenery, no furniture, no other people, no text. Clean edges. " +
         "Retro PS2 render, low-poly graphics, clearly visible textures, soft natural light, desaturated cold tones.")
@@ -293,8 +309,9 @@ export function cutoutPrompt(
  */
 function fittedBackgroundPrompt(place: string, aspect: Aspect) {
   return (
-    "Fill ONLY the transparent area of this image with a PS2-era low-poly 3D video game environment with clearly " +
-    "visible textures and old-game shaders, retro PS2 render. The character(s) already in the image must stay " +
+    "Fill ONLY the transparent area of this image with a PS2-era video game environment. " +
+    ENV_STYLE +
+    "The character(s) already in the image must stay " +
     "exactly as they are: do NOT draw any other person, character, body part, clothing or hair anywhere else. " +
     "Build the scene around them and their pose: the floor meets their feet, anything they lean on, sit on or hold " +
     "is placed exactly where their body touches it, perspective and eye-level camera match them, the light " +
@@ -309,8 +326,9 @@ function fittedBackgroundPrompt(place: string, aspect: Aspect) {
 /** Fundo sem ninguém, com espaço no centro para colar o personagem (reserva, se o fundo encaixado falhar). */
 function backgroundPrompt(place: string, aspect: Aspect) {
   return (
-    "A PS2-era low-poly 3D video game environment with clearly visible textures and old-game shaders, retro PS2 " +
-    `render. A ${FRAMING[aspect]} shot with an eye-level camera and open space in the center foreground, where a ` +
+    "A PS2-era video game environment. " +
+    ENV_STYLE +
+    `A ${FRAMING[aspect]} shot with an eye-level camera and open space in the center foreground, where a ` +
     "person will be placed later. The place, described by the customer (it may be in Portuguese): «" +
     clean(place) +
     "». Empty scene: no people, no characters, no text. Strong film grain, light vignette, desaturated cold " +
