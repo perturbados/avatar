@@ -35,13 +35,13 @@ export const OUTFIT_LABEL: Record<Outfit, string> = {
 /** Pacote à venda: o personagem + créditos para gerar imagens uma a uma. */
 /**
  * PREÇO ÚNICO, fixo no código de propósito (nenhuma variável de ambiente muda isso):
- * - pacote = personagem + 3 imagens: R$ 10,00 (admin: R$ 5,00);
- * - "+3 imagens" para um personagem já criado: o MESMO valor, R$ 10,00 (admin: R$ 5,00).
+ * - pacote = personagem + 3 imagens: R$ 10,00 (Perturbado Oficial e admin: R$ 5,00);
+ * - "+3 imagens" para um personagem já criado: o MESMO valor, R$ 10,00 (Perturbado Oficial e admin: R$ 5,00).
  * O dono do projeto (ADMIN_OWNER) pode gerar sem pagar.
  */
 export const IMAGES_PER_PACKAGE = 3;
 export const PACKAGE_PRICE_CENTS = 1000;
-export const ADMIN_PACKAGE_PRICE_CENTS = 500;
+export const MEMBER_PACKAGE_PRICE_CENTS = 500;
 
 export const PACKAGES = ["basic"] as const;
 /** "complete" só existe em pedidos antigos (antes do pacote único). */

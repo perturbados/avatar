@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { CreateOrderForm } from "@/components/create-order-form";
-import { ADMIN_PACKAGE_PRICE_CENTS, PACKAGE_PRICE_CENTS } from "@/lib/catalog";
+import { MEMBER_PACKAGE_PRICE_CENTS, PACKAGE_PRICE_CENTS } from "@/lib/catalog";
 import { env } from "@/lib/env";
 
 export const metadata = {
@@ -19,7 +19,7 @@ export default async function CriarPage() {
       <p className="mb-8 text-muted-foreground">
         Envie uma foto e pague o pacote. Depois você monta cada imagem: pose, fundo e roupa.
       </p>
-      <CreateOrderForm price={price} adminPrice={ADMIN_PACKAGE_PRICE_CENTS} maxMb={maxMb} />
+      <CreateOrderForm price={price} adminPrice={MEMBER_PACKAGE_PRICE_CENTS} maxMb={maxMb} />
     </div>
   );
 }

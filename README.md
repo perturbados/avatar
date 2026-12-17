@@ -55,7 +55,7 @@ A aplicação **se recusa a subir** em produção com pagamento ou geração sim
 ## Segurança (resumo)
 
 - Login só pelo SSO `admin.perturbados.com.br` (cookie `perturbados_session` validado via JWKS RS256, `iss` e `aud`). Cada usuário só vê os próprios pedidos.
-- **Admins pagam R$ 5,00** (pacote e +3 imagens). **Só o dono (`ADMIN_OWNER`) gera sem pagar**: decidido no servidor, com JWT `role=admin` **e** confirmação em tempo real no `/introspect`, teto diário, registro de quem liberou e alerta a cada uso.
+- **Perturbados Oficiais e admins pagam R$ 5,00** (pacote e +3 imagens; `is_perturbado` confirmado em tempo real no `/introspect`). **Só o dono (`ADMIN_OWNER`) gera sem pagar**: decidido no servidor, com JWT `role=admin` **e** confirmação em tempo real no `/introspect`, teto diário, registro de quem liberou e alerta a cada uso.
 - Valor cobrado sempre vem do banco. Webhook com assinatura conferida e status confirmado na API do MP. O mesmo pagamento nunca dispara duas gerações, e pagamento duplicado é estornado.
 - Imagens: pose, fundo e roupa moderados antes de gastar crédito; a roupa digitada é conferida por um modelo pequeno (`OPENAI_TEXT_MODEL`); crédito devolvido quando a geração falha, limite de poses simultâneas e de tentativas barradas.
 - Checagem de `Origin` (CSRF) nas rotas que mudam estado, tipo real da imagem conferido pelos bytes, limite de upload e anti-spam de pedidos.
