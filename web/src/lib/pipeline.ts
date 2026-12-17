@@ -23,7 +23,6 @@ import {
   generateBackground,
   generateCharacterCutout,
   generateSheetCutout,
-  SHEET_PLACE_FALLBACK,
   describePlace,
   generateFittedBackground,
   generateFullScene,
@@ -164,38 +163,23 @@ async function runCharacterJob(order: Order, hooks: JobHooks) {
     0.2,
     "Montando o cenário em volta do personagem",
   );
+  // Cenário da ficha gerado VAZIO e o personagem colado depois. Não usa o fundo "encaixado" das outras imagens:
+  // com a T-pose a OpenAI redesenha o personagem que vai na tela e a colagem por cima deixa dois personagens.
   let background: Buffer;
-  try {
-    const canvas = placeOnCanvas(cutout, W, H);
-    if (mock()) {
-      await mockDelay();
-      background = renderMockPng("custom", { figure: false, size: [W, H] });
-    } else {
-      // igual às outras imagens: o lugar vai só em texto (a foto não entra, senão a pessoa sai duplicada no fundo)
-      const place = await describePlace(photo, ext);
-      background = await limited(() =>
-        generateFittedBackground(canvas, place, "portrait"),
-      );
-    }
-    const got = pngSize(background);
-    if (got.width !== W || got.height !== H)
-      throw new Error(
-        `fundo veio ${got.width}x${got.height}, esperado ${W}x${H}`,
-      );
-  } catch (err) {
-    if (err instanceof GenerationError && err.reason === "moderation")
-      throw err;
-    // reserva: cenário gerado à parte (o encaixe fica pior, mas a ficha sai)
-    console.warn(
-      `[pipeline] ficha ${order.id}: cenário encaixado falhou, usando cenário à parte`,
-      err,
-    );
-    background = mock()
-      ? renderMockPng("custom", { figure: false, size: [W, H] })
-      : await limited(() =>
-          generateBackground(SHEET_PLACE_FALLBACK, "portrait"),
-        );
+  if (mock()) {
+    await mockDelay();
+    background = renderMockPng("custom", { figure: false, size: [W, H] });
+  } else {
+    // o lugar da foto vai só em texto (a foto não entra, senão a pessoa dela aparece no fundo)
+    const place = await describePlace(photo, ext);
+    background = await limited(() => generateBackground(place, "portrait"));
   }
+  const got = pngSize(background);
+  if (got.width !== W || got.height !== H)
+    throw new GenerationError(
+      "internal",
+      `fundo da ficha veio ${got.width}x${got.height}, esperado ${W}x${H}`,
+    );
   await abortIfReplaced();
   let sheet: Buffer;
   let sheetPng: Buffer;
