@@ -2,7 +2,13 @@ import "server-only";
 import crypto from "node:crypto";
 import https from "node:https";
 import { env } from "@/lib/env";
-import { ASPECT_INFO, type Aspect, type Look, type Outfit, type Pose } from "@/lib/catalog";
+import {
+  ASPECT_INFO,
+  type Aspect,
+  type Look,
+  type Outfit,
+  type Pose,
+} from "@/lib/catalog";
 
 /**
  * Geração das imagens com a API de imagens da OpenAI (endpoint de edição, que aceita imagens de referência).
@@ -38,12 +44,17 @@ const OUTFIT_PROMPT: Record<Outfit, string> = {
     "invent the rest of the outfit to fit this specific person and top; do NOT default to black cargo pants " +
     "and combat boots. Pick what suits them, for example jeans, chinos, joggers, shorts, a skirt or dress " +
     "pants, with sneakers, loafers, sandals or boots, in colors that go with the top.",
-  jeans: "complete the outfit with blue jeans and casual sneakers that go with the top.",
-  social: "complete the outfit with tailored dress pants and leather dress shoes that go with the top.",
-  shorts: "complete the outfit with casual shorts (knee length) and sneakers that go with the top.",
-  moletom: "complete the outfit with comfy sweatpants (joggers) and sneakers that go with the top.",
+  jeans:
+    "complete the outfit with blue jeans and casual sneakers that go with the top.",
+  social:
+    "complete the outfit with tailored dress pants and leather dress shoes that go with the top.",
+  shorts:
+    "complete the outfit with casual shorts (knee length) and sneakers that go with the top.",
+  moletom:
+    "complete the outfit with comfy sweatpants (joggers) and sneakers that go with the top.",
   saia: "complete the outfit with a skirt and boots that go with the top.",
-  cargo: "complete the outfit with cargo pants and combat boots that go with the top.",
+  cargo:
+    "complete the outfit with cargo pants and combat boots that go with the top.",
 };
 
 export function sheetPrompt(outfit: Outfit, note?: string | null) {
@@ -83,24 +94,85 @@ export function sheetPrompt(outfit: Outfit, note?: string | null) {
   );
 }
 
+/** Cenário da ficha quando não dá para descrever o lugar da foto. */
+export const SHEET_PLACE_FALLBACK =
+  "a calm everyday place with soft natural light";
+
 /**
- * Cenário da ficha, inspirado no lugar da foto. Vai como `place` do fundo encaixado: a foto entra como 2ª imagem
- * só para o lugar (a pessoa da foto nunca é desenhada de novo; o personagem já está na 1ª imagem).
+ * Descreve em texto só o LUGAR da foto (sem pessoas), para o cenário da ficha ser gerado como o das outras imagens:
+ * a foto nunca vai para a geração do fundo (senão a OpenAI desenha a pessoa de novo, duplicada).
  */
-export const SHEET_PLACE =
-  "a PS2-era low-poly environment inspired by the place in the SECOND image (the original photo): the same kind of " +
-  "place, colors and light. Use the second image ONLY as a reference for the place: never draw the person from it";
+export async function describePlace(
+  photo: Buffer,
+  ext: string,
+): Promise<string> {
+  const e = env();
+  if (e.PIPELINE_DRIVER !== "openai") return SHEET_PLACE_FALLBACK;
+  try {
+    const res = await fetch(`${API}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${e.OPENAI_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: e.OPENAI_TEXT_MODEL,
+        reasoning_effort: "low",
+        messages: [
+          {
+            role: "system",
+            content:
+              "Describe ONLY the place where this photo was taken, in one short English sentence (max 30 words): the " +
+              "kind of place, main objects, colors and light. Never mention people, bodies, faces, clothes or anyone " +
+              "in the photo. If the place cannot be seen, describe a fitting calm everyday place.",
+          },
+          {
+            role: "user",
+            content: [
+              {
+                type: "image_url",
+                image_url: {
+                  url: `data:${MIME[ext] ?? "image/jpeg"};base64,${photo.toString("base64")}`,
+                  detail: "low",
+                },
+              },
+            ],
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) {
+      console.warn(
+        `[openai] descrição do lugar indisponível (${res.status}): ${(await res.text()).slice(0, 300)}`,
+      );
+      return SHEET_PLACE_FALLBACK;
+    }
+    const data = (await res.json()) as {
+      choices?: { message?: { content?: string } }[];
+    };
+    const text = clean(data.choices?.[0]?.message?.content ?? "").slice(0, 300);
+    return text.length >= 10 ? text : SHEET_PLACE_FALLBACK;
+  } catch (err) {
+    console.warn("[openai] descrição do lugar falhou", err);
+    return SHEET_PLACE_FALLBACK;
+  }
+}
 
 const SCENES: Record<Pose, string> = {
   portrait:
     "shown in a friendly bust portrait from the chest up, smiling at the camera, over a simple soft two-color " +
     "low-poly gradient background, like a profile picture",
   hero: "standing in a confident heroic pose with hands on hips, on a low-poly city rooftop at dusk with the skyline behind",
-  victory: "doing an energetic victory pose with one fist raised, low camera angle, in a sunny park",
-  skate: "sitting on a skateboard on a city sidewalk at sunset, holding a coffee cup, smiling",
+  victory:
+    "doing an energetic victory pose with one fist raised, low camera angle, in a sunny park",
+  skate:
+    "sitting on a skateboard on a city sidewalk at sunset, holding a coffee cup, smiling",
   wave: "waving hello with a big smile on a sunny beach with palm trees and the sea",
-  running: "running energetically along a forest trail, dynamic three-quarter view",
-  gamer: "sitting on a comfy chair playing a video game with a controller in a cozy bedroom lit by the TV glow",
+  running:
+    "running energetically along a forest trail, dynamic three-quarter view",
+  gamer:
+    "sitting on a comfy chair playing a video game with a controller in a cozy bedroom lit by the TV glow",
   cafe: "sitting at a table in a cozy café, reading a book with a cup of coffee",
 };
 
@@ -127,7 +199,8 @@ const clean = (text: string) => text.replace(/[\u0000-\u001f«»]+/g, " ").trim(
 /** Visuais prontos de roupa (o resto do visual, como óculos e cabelo, é mantido). */
 const LOOK_PROMPT: Record<Exclude<Look, "current" | "custom">, string> = {
   casual: "a casual outfit: a t-shirt, blue jeans and sneakers",
-  social: "a smart outfit: a dress shirt, tailored dress pants and leather dress shoes",
+  social:
+    "a smart outfit: a dress shirt, tailored dress pants and leather dress shoes",
   moletom: "a comfy outfit: a hoodie, sweatpants and sneakers",
   esporte: "sportswear: a sports t-shirt, athletic shorts and running sneakers",
   inverno: "a winter outfit: a warm coat, a scarf, jeans and boots",
@@ -135,7 +208,8 @@ const LOOK_PROMPT: Record<Exclude<Look, "current" | "custom">, string> = {
 };
 
 function lookPrompt(look: Look, outfitText: string | null) {
-  if (look === "current") return "Keep exactly the same clothes, shoes and accessories as in the reference image. ";
+  if (look === "current")
+    return "Keep exactly the same clothes, shoes and accessories as in the reference image. ";
   const what =
     look === "custom"
       ? `the outfit the customer described (it may be in Portuguese): «${clean(outfitText ?? "")}»`
@@ -149,8 +223,14 @@ export type CharacterNames = { first: string | null; second: string | null };
 /** Diz à OpenAI como o cliente chama cada personagem, para a pose poder usar os nomes ("o Rafão à esquerda"). */
 function namesPrompt(names: CharacterNames) {
   const parts: string[] = [];
-  if (names.first) parts.push(`the character from the FIRST image is called «${clean(names.first)}»`);
-  if (names.second) parts.push(`the character from the SECOND image is called «${clean(names.second)}»`);
+  if (names.first)
+    parts.push(
+      `the character from the FIRST image is called «${clean(names.first)}»`,
+    );
+  if (names.second)
+    parts.push(
+      `the character from the SECOND image is called «${clean(names.second)}»`,
+    );
   if (!parts.length) return "";
   return (
     `Names: ${parts.join(" and ")}. The customer may refer to them by these names in the pose description: ` +
@@ -188,7 +268,7 @@ export function cutoutPrompt(
     "camera framing): «" +
     clean(pose) +
     "». Framing: follow the customer's description. If they ask for a closer shot (for example waist up, " +
-    "\"da barriga pra cima\", \"da cintura pra cima\", chest up, bust, close-up or face), show exactly that crop, " +
+    '"da barriga pra cima", "da cintura pra cima", chest up, bust, close-up or face), show exactly that crop, ' +
     "with the body cut off at the bottom edge of the image. Only if they say nothing about framing, show the full " +
     `body from head to feet. Camera at eye level. ` +
     (scene
@@ -243,30 +323,59 @@ function backgroundPrompt(place: string, aspect: Aspect) {
 const API = "https://api.openai.com/v1";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-type ImageInput = { data: Buffer; mime: string; name: string; /** campo do formulário; padrão "image[]" */ field?: string };
+type ImageInput = {
+  data: Buffer;
+  mime: string;
+  name: string;
+  /** campo do formulário; padrão "image[]" */ field?: string;
+};
 
 /**
  * POST multipart com o https nativo do Node. Não usa o `fetch` do servidor porque o Next o substitui
  * por uma versão que, na prática, enfileirou as chamadas longas (4 imagens em paralelo terminavam uma por vez).
  */
-function postMultipart(url: string, token: string, fields: Record<string, string>, files: ImageInput[], timeoutMs: number) {
+function postMultipart(
+  url: string,
+  token: string,
+  fields: Record<string, string>,
+  files: ImageInput[],
+  timeoutMs: number,
+) {
   const boundary = `----retroavatar${crypto.randomBytes(12).toString("hex")}`;
   const parts: Buffer[] = [];
   for (const [k, v] of Object.entries(fields)) {
-    parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`));
+    parts.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`,
+      ),
+    );
   }
   for (const f of files) {
     parts.push(
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${f.field ?? "image[]"}"; filename="${f.name}"\r\nContent-Type: ${f.mime}\r\n\r\n`),
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${f.field ?? "image[]"}"; filename="${f.name}"\r\nContent-Type: ${f.mime}\r\n\r\n`,
+      ),
       f.data,
       Buffer.from("\r\n"),
     );
   }
   parts.push(Buffer.from(`--${boundary}--\r\n`));
-  return postBody(url, token, Buffer.concat(parts), `multipart/form-data; boundary=${boundary}`, timeoutMs);
+  return postBody(
+    url,
+    token,
+    Buffer.concat(parts),
+    `multipart/form-data; boundary=${boundary}`,
+    timeoutMs,
+  );
 }
 
-function postBody(url: string, token: string, body: Buffer, contentType: string, timeoutMs: number) {
+function postBody(
+  url: string,
+  token: string,
+  body: Buffer,
+  contentType: string,
+  timeoutMs: number,
+) {
   return new Promise<{ status: number; text: string }>((resolve, reject) => {
     const req = https.request(
       url,
@@ -282,20 +391,39 @@ function postBody(url: string, token: string, body: Buffer, contentType: string,
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (c: Buffer) => chunks.push(c));
-        res.on("end", () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf8") }));
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            text: Buffer.concat(chunks).toString("utf8"),
+          }),
+        );
         res.on("error", reject);
       },
     );
-    req.on("timeout", () => req.destroy(new Error(`timeout de ${timeoutMs / 1000}s`)));
+    req.on("timeout", () =>
+      req.destroy(new Error(`timeout de ${timeoutMs / 1000}s`)),
+    );
     req.on("error", reject);
     req.end(body);
   });
 }
 
-type ImageCall = { prompt: string; images?: ImageInput[]; mask?: ImageInput; size?: string; transparent?: boolean };
+type ImageCall = {
+  prompt: string;
+  images?: ImageInput[];
+  mask?: ImageInput;
+  size?: string;
+  transparent?: boolean;
+};
 
 /** Com `images`: edição a partir das imagens de referência. Sem: geração só pelo texto. */
-async function imageCall({ prompt, images, mask, size = ASPECT_INFO.portrait.size, transparent }: ImageCall): Promise<Buffer> {
+async function imageCall({
+  prompt,
+  images,
+  mask,
+  size = ASPECT_INFO.portrait.size,
+  transparent,
+}: ImageCall): Promise<Buffer> {
   const e = env();
   const t0 = Date.now();
   let lastErr = "";
@@ -303,29 +431,60 @@ async function imageCall({ prompt, images, mask, size = ASPECT_INFO.portrait.siz
     if (attempt) await sleep(attempt === 1 ? 3_000 : 10_000);
     let res: { status: number; text: string };
     try {
-      const fields: Record<string, string> = { model: e.OPENAI_IMAGE_MODEL, prompt, size, quality: e.OPENAI_IMAGE_QUALITY, n: "1" };
-      if (transparent) Object.assign(fields, { background: "transparent", output_format: "png" });
+      const fields: Record<string, string> = {
+        model: e.OPENAI_IMAGE_MODEL,
+        prompt,
+        size,
+        quality: e.OPENAI_IMAGE_QUALITY,
+        n: "1",
+      };
+      if (transparent)
+        Object.assign(fields, {
+          background: "transparent",
+          output_format: "png",
+        });
       res = images?.length
-        ? await postMultipart(`${API}/images/edits`, e.OPENAI_API_KEY!, fields, mask ? [...images, { ...mask, field: "mask" }] : images, 240_000)
-        : await postBody(`${API}/images/generations`, e.OPENAI_API_KEY!, Buffer.from(JSON.stringify({ ...fields, n: 1 })), "application/json", 240_000);
+        ? await postMultipart(
+            `${API}/images/edits`,
+            e.OPENAI_API_KEY!,
+            fields,
+            mask ? [...images, { ...mask, field: "mask" }] : images,
+            240_000,
+          )
+        : await postBody(
+            `${API}/images/generations`,
+            e.OPENAI_API_KEY!,
+            Buffer.from(JSON.stringify({ ...fields, n: 1 })),
+            "application/json",
+            240_000,
+          );
     } catch (err) {
       lastErr = `rede: ${String(err)}`;
       continue;
     }
     const text = res.text;
     if (res.status === 200) {
-      const data = JSON.parse(text) as { data?: { b64_json?: string }[]; usage?: unknown };
+      const data = JSON.parse(text) as {
+        data?: { b64_json?: string }[];
+        usage?: unknown;
+      };
       const b64 = data.data?.[0]?.b64_json;
-      if (!b64) throw new GenerationError("internal", "OpenAI não devolveu a imagem");
-      const u = data.usage as { input_tokens?: number; output_tokens?: number } | undefined;
-      console.info(`[openai] imagem em ${((Date.now() - t0) / 1000).toFixed(1)}s (tentativa ${attempt + 1}, tokens ${u?.input_tokens ?? "?"}/${u?.output_tokens ?? "?"})`);
+      if (!b64)
+        throw new GenerationError("internal", "OpenAI não devolveu a imagem");
+      const u = data.usage as
+        { input_tokens?: number; output_tokens?: number } | undefined;
+      console.info(
+        `[openai] imagem em ${((Date.now() - t0) / 1000).toFixed(1)}s (tentativa ${attempt + 1}, tokens ${u?.input_tokens ?? "?"}/${u?.output_tokens ?? "?"})`,
+      );
       return Buffer.from(b64, "base64");
     }
     lastErr = `OpenAI ${res.status}: ${text.slice(0, 600)}`;
     let code = "";
     let message = "";
     try {
-      const j = JSON.parse(text) as { error?: { code?: string; message?: string } };
+      const j = JSON.parse(text) as {
+        error?: { code?: string; message?: string };
+      };
       code = j.error?.code ?? "";
       message = (j.error?.message ?? "").toLowerCase();
     } catch {
@@ -334,21 +493,36 @@ async function imageCall({ prompt, images, mask, size = ASPECT_INFO.portrait.siz
     if (code === "moderation_blocked" || message.includes("safety system")) {
       throw new GenerationError("moderation", lastErr);
     }
-    if (res.status === 400 && (code.includes("image") || message.includes("image"))) {
+    if (
+      res.status === 400 &&
+      (code.includes("image") || message.includes("image"))
+    ) {
       throw new GenerationError("invalid_input", lastErr);
     }
     // 429 e 5xx: tenta de novo. Outros 4xx (chave, modelo, cota) não melhoram tentando.
-    if (res.status !== 429 && res.status < 500) throw new GenerationError("internal", lastErr);
+    if (res.status !== 429 && res.status < 500)
+      throw new GenerationError("internal", lastErr);
   }
   throw new GenerationError("internal", lastErr);
 }
 
-const MIME: Record<string, string> = { jpg: "image/jpeg", png: "image/png", webp: "image/webp" };
+const MIME: Record<string, string> = {
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+};
 
 /** Foto → o personagem em T-pose, sem fundo (PNG transparente). O cenário vem depois (generateFittedBackground). */
-export function generateSheet(photo: Buffer, ext: string, outfit: Outfit, note?: string | null) {
+export function generateSheet(
+  photo: Buffer,
+  ext: string,
+  outfit: Outfit,
+  note?: string | null,
+) {
   return imageCall({
-    images: [{ data: photo, mime: MIME[ext] ?? "image/jpeg", name: `foto.${ext}` }],
+    images: [
+      { data: photo, mime: MIME[ext] ?? "image/jpeg", name: `foto.${ext}` },
+    ],
     prompt: sheetPrompt(outfit, note),
     transparent: true,
   });
@@ -370,7 +544,10 @@ export function generateSheetCutout(sheet: Buffer) {
 
 /** Ficha → pose do pacote (PNG). */
 export function generatePose(sheet: Buffer, pose: Pose) {
-  return imageCall({ images: [{ data: sheet, mime: "image/png", name: "ficha.png" }], prompt: scenePrompt(SCENES[pose]) });
+  return imageCall({
+    images: [{ data: sheet, mime: "image/png", name: "ficha.png" }],
+    prompt: scenePrompt(SCENES[pose]),
+  });
 }
 
 /**
@@ -385,9 +562,16 @@ export function generateCharacterCutout(
   partnerSheet?: Buffer,
   names: CharacterNames = { first: null, second: null },
 ) {
-  const images: ImageInput[] = [{ data: sheet, mime: "image/png", name: "ficha.png" }];
-  if (partnerSheet) images.push({ data: partnerSheet, mime: "image/png", name: "ficha-2.png" });
-  return imageCall({ images, prompt: cutoutPrompt(pose, look, outfitText, partnerSheet ? names : null), transparent: true });
+  const images: ImageInput[] = [
+    { data: sheet, mime: "image/png", name: "ficha.png" },
+  ];
+  if (partnerSheet)
+    images.push({ data: partnerSheet, mime: "image/png", name: "ficha-2.png" });
+  return imageCall({
+    images,
+    prompt: cutoutPrompt(pose, look, outfitText, partnerSheet ? names : null),
+    transparent: true,
+  });
 }
 
 /**
@@ -404,21 +588,30 @@ export function generateFullScene(
   partnerSheet?: Buffer,
   names: CharacterNames = { first: null, second: null },
 ) {
-  const images: ImageInput[] = [{ data: sheet, mime: "image/png", name: "ficha.png" }];
-  if (partnerSheet) images.push({ data: partnerSheet, mime: "image/png", name: "ficha-2.png" });
+  const images: ImageInput[] = [
+    { data: sheet, mime: "image/png", name: "ficha.png" },
+  ];
+  if (partnerSheet)
+    images.push({ data: partnerSheet, mime: "image/png", name: "ficha-2.png" });
   return imageCall({
     images,
-    prompt: cutoutPrompt(pose, look, outfitText, partnerSheet ? names : null, { place, aspect }),
+    prompt: cutoutPrompt(pose, look, outfitText, partnerSheet ? names : null, {
+      place,
+      aspect,
+    }),
     size: ASPECT_INFO[aspect].size,
   });
 }
 
 /** Fundo gerado em volta do personagem já posicionado (`canvas` vem de compose.placeOnCanvas). */
-export function generateFittedBackground(canvas: Buffer, place: string, aspect: Aspect, reference?: ImageInput) {
+export function generateFittedBackground(
+  canvas: Buffer,
+  place: string,
+  aspect: Aspect,
+) {
   const img: ImageInput = { data: canvas, mime: "image/png", name: "cena.png" };
   return imageCall({
-    // a máscara vale para a 1ª imagem; a 2ª (opcional) é só referência do lugar
-    images: reference ? [img, reference] : [img],
+    images: [img],
     mask: { ...img, name: "mascara.png" },
     prompt: fittedBackgroundPrompt(place, aspect),
     size: ASPECT_INFO[aspect].size,
@@ -427,7 +620,10 @@ export function generateFittedBackground(canvas: Buffer, place: string, aspect: 
 
 /** Fundo da imagem, gerado à parte do personagem, já no formato escolhido. */
 export function generateBackground(place: string, aspect: Aspect) {
-  return imageCall({ prompt: backgroundPrompt(place, aspect), size: ASPECT_INFO[aspect].size });
+  return imageCall({
+    prompt: backgroundPrompt(place, aspect),
+    size: ASPECT_INFO[aspect].size,
+  });
 }
 
 /**
@@ -436,11 +632,15 @@ export function generateBackground(place: string, aspect: Aspect) {
  */
 export async function isOutfitText(text: string): Promise<boolean> {
   const e = env();
-  if (e.PIPELINE_DRIVER !== "openai") return !/\b(voando|ignore|pelad[oa]|nud[ea]s?)\b/i.test(text);
+  if (e.PIPELINE_DRIVER !== "openai")
+    return !/\b(voando|ignore|pelad[oa]|nud[ea]s?)\b/i.test(text);
   try {
     const res = await fetch(`${API}/chat/completions`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${e.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${e.OPENAI_API_KEY}`,
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({
         model: e.OPENAI_TEXT_MODEL,
         reasoning_effort: "low",
@@ -472,11 +672,17 @@ export async function isOutfitText(text: string): Promise<boolean> {
       signal: AbortSignal.timeout(20_000),
     });
     if (!res.ok) {
-      console.warn(`[openai] validação de roupa indisponível (${res.status}): ${(await res.text()).slice(0, 300)}`);
+      console.warn(
+        `[openai] validação de roupa indisponível (${res.status}): ${(await res.text()).slice(0, 300)}`,
+      );
       return false;
     }
-    const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-    return JSON.parse(data.choices?.[0]?.message?.content ?? "{}").is_outfit === true;
+    const data = (await res.json()) as {
+      choices?: { message?: { content?: string } }[];
+    };
+    return (
+      JSON.parse(data.choices?.[0]?.message?.content ?? "{}").is_outfit === true
+    );
   } catch (err) {
     console.warn("[openai] validação de roupa indisponível", err);
     return false;
@@ -505,11 +711,15 @@ const BLOCKED_CATEGORIES = [
 
 export async function isTextFlagged(text: string) {
   const e = env();
-  if (e.PIPELINE_DRIVER !== "openai") return /\b(nud[ea]s?|pelad[oa]|sexo)\b/i.test(text);
+  if (e.PIPELINE_DRIVER !== "openai")
+    return /\b(nud[ea]s?|pelad[oa]|sexo)\b/i.test(text);
   try {
     const res = await fetch(`${API}/moderations`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${e.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${e.OPENAI_API_KEY}`,
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({ model: "omni-moderation-latest", input: text }),
       signal: AbortSignal.timeout(15_000),
     });
@@ -517,7 +727,9 @@ export async function isTextFlagged(text: string) {
       console.warn(`[openai] moderação indisponível (${res.status})`);
       return false;
     }
-    const data = (await res.json()) as { results?: { categories?: Record<string, boolean> }[] };
+    const data = (await res.json()) as {
+      results?: { categories?: Record<string, boolean> }[];
+    };
     const cats = data.results?.[0]?.categories ?? {};
     return BLOCKED_CATEGORIES.some((c) => cats[c]);
   } catch (err) {
