@@ -104,9 +104,12 @@ export async function getUser(): Promise<SessionUser | null> {
   return token ? verifyToken(token) : null;
 }
 
-/** Membro oficial (Perturbado Oficial ou admin): paga o preço de membro. */
-export function isMember(user: SessionUser | null) {
-  return !!user && (user.is_admin || user.is_perturbado);
+/**
+ * Membro oficial (Perturbado Oficial ou admin) AGORA, perguntando ao SSO em tempo real. Não usa o cargo do
+ * token: ele fica congelado desde o login (quem virou Perturbado Oficial depois ainda tem token de guest).
+ */
+export async function isMemberNow(user: SessionUser | null) {
+  return !!user && (await confirmMemberRealtime(user.id));
 }
 
 /**

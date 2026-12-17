@@ -1,4 +1,4 @@
-import { getUser, isOwner, loginUrl } from "@/lib/auth";
+import { getUser, isMemberNow, isOwner, loginUrl } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { json } from "@/lib/http";
 
@@ -10,7 +10,8 @@ export async function GET() {
   const user = await getUser();
   return json({
     authenticated: !!user,
-    user: user ? { ...user, is_owner: isOwner(user) } : null,
+    // is_member: cargo de agora no SSO (o do token fica congelado desde o login)
+    user: user ? { ...user, is_owner: isOwner(user), is_member: await isMemberNow(user) } : null,
     login_url: loginUrl(env().APP_URL),
     logout_url: `${env().AUTH_BASE_URL}/api/v1/auth/logout`,
   });

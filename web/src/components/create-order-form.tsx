@@ -125,7 +125,7 @@ export function CreateOrderForm({
   }
 
   const isAdmin = session.user.is_admin;
-  const isMember = session.user.is_admin || session.user.is_perturbado;
+  const isMember = session.user.is_member;
   const isOwner = session.user.is_owner;
   // Só exibição: o servidor decide o preço de verdade (e confere o membro em tempo real).
   const price = isMember ? adminPrice : basePrice;

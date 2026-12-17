@@ -41,8 +41,7 @@ import {
 } from "@/lib/notify";
 import {
   confirmAdminRealtime,
-  confirmMemberRealtime,
-  isMember,
+  isMemberNow,
   isOwner,
   type SessionUser,
 } from "@/lib/auth";
@@ -101,8 +100,7 @@ async function checkPendingLimit(user: SessionUser) {
  * ou admin) paga o preço de membro, confirmado em tempo real no SSO.
  */
 async function chargeFor(user: SessionUser) {
-  if (isMember(user) && (await confirmMemberRealtime(user.id)))
-    return MEMBER_PACKAGE_PRICE_CENTS;
+  if (await isMemberNow(user)) return MEMBER_PACKAGE_PRICE_CENTS;
   return PACKAGE_PRICE_CENTS;
 }
 
@@ -873,7 +871,7 @@ export async function toPublic(
       // só exibição: o preço cobrado é recalculado em createCreditsOrder
       price_cents: isOwner(viewer ?? null)
         ? 0
-        : isMember(viewer ?? null)
+        : opts.details && (await isMemberNow(viewer ?? null))
           ? MEMBER_PACKAGE_PRICE_CENTS
           : PACKAGE_PRICE_CENTS,
     },

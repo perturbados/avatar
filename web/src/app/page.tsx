@@ -32,7 +32,7 @@ import {
   PACKAGE_PRICE_CENTS,
   formatBRL,
 } from "@/lib/catalog";
-import { getUser, isMember } from "@/lib/auth";
+import { getUser, isMemberNow } from "@/lib/auth";
 import { SHORT_PITCH, SITE_NAME, jsonLd, siteUrl } from "@/lib/site";
 
 export const metadata = { alternates: { canonical: "/" } };
@@ -154,7 +154,7 @@ export default async function Home() {
   // preços vêm do ambiente em tempo de execução (o mesmo container serve vários preços)
   await connection();
   // membro oficial (Perturbado Oficial ou admin) vê o preço que vai pagar de fato
-  const admin = isMember(await getUser());
+  const admin = await isMemberNow(await getUser());
   const LIST_PRICE = PACKAGE_PRICE_CENTS;
   const PRICE = admin ? MEMBER_PACKAGE_PRICE_CENTS : LIST_PRICE;
   const N = IMAGES_PER_PACKAGE;

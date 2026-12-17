@@ -11,6 +11,8 @@ export type SessionUser = {
   is_perturbado: boolean;
   /** Dono do projeto (ADMIN_OWNER): pode gerar sem pagar. */
   is_owner: boolean;
+  /** Perturbado Oficial ou admin agora (conferido no SSO em tempo real): paga o preço de membro. */
+  is_member: boolean;
 };
 
 export type Session = {
