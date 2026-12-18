@@ -32,12 +32,14 @@ export async function alertOps(message: string) {
   for (const r of results) if (r.status === "rejected") console.error("[alerta] falha ao enviar", r.reason);
 }
 
-type MoneyEvent = "sale" | "refund_customer" | "refund_mp";
+type MoneyEvent = "sale" | "refund_customer" | "refund_mp" | "refund_failure" | "refund_duplicate";
 
 const MONEY_TITLE: Record<MoneyEvent, string> = {
   sale: "💰 Venda",
   refund_customer: "↩️ Reembolso (cliente desistiu no site)",
   refund_mp: "↩️ Dinheiro devolvido no Mercado Pago (painel ou contestação)",
+  refund_failure: "↩️ Estorno automático (a geração falhou)",
+  refund_duplicate: "↩️ Estorno automático (pagamento em dobro)",
 };
 
 /**

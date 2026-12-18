@@ -450,6 +450,7 @@ async function handleJobFailure(kind: "model" | "animations", order: Order) {
       await payments().refund(order.payment_id, order.id);
       await repo.markRefunded(order.id);
       refunded = true;
+      void notifyMoney("refund_failure", order);
     } catch (err) {
       console.error(`[${kind} ${order.id}] falha no estorno`, err);
     }
@@ -495,6 +496,7 @@ export async function onPaymentApproved(orderId: string, paymentId: string) {
     ) {
       try {
         await payments().refund(paymentId, `${orderId}-dup-${paymentId}`);
+        void notifyMoney("refund_duplicate", o);
         await alertOps(
           `Pagamento duplicado ${paymentId} do pedido ${orderId} estornado automaticamente.`,
         );
@@ -596,6 +598,7 @@ async function handleFailure(order: Order) {
       await payments().refund(order.payment_id, order.id);
       await repo.markRefunded(order.id);
       refunded = true;
+      void notifyMoney("refund_failure", order);
     } catch (err) {
       console.error(`[pedido ${order.id}] falha no estorno`, err);
     }
