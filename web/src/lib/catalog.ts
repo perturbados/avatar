@@ -56,6 +56,7 @@ export const PACKAGE_INFO: Record<PackageId, { label: string; poses: readonly Po
       "Seu personagem de PS2 a partir da foto",
       `${IMAGES_PER_PACKAGE} imagens: você escolhe a pose, o fundo e a roupa`,
       "Cada imagem vem também com o personagem recortado (PNG transparente)",
+      "O personagem em 3D low poly, com 13 animações e vídeo de cada uma",
     ],
   },
   complete: {
@@ -66,8 +67,8 @@ export const PACKAGE_INFO: Record<PackageId, { label: string; poses: readonly Po
   },
 };
 
-/** Pedido de personagem ou compra de poses extras para um personagem existente. */
-export const ORDER_KINDS = ["character", "credits"] as const;
+/** Pedido de personagem, compra de imagens extras ou compra de animações do modelo 3D de um personagem existente. */
+export const ORDER_KINDS = ["character", "credits", "animations"] as const;
 export type OrderKind = (typeof ORDER_KINDS)[number];
 
 export const STAGES = ["sheet", "poses", "upload"] as const;
@@ -113,6 +114,142 @@ export const ASPECT_INFO: Record<Aspect, { label: string; size: string; ratio: s
   square: { label: "Quadrada", size: "1024x1024", ratio: "1/1" },
   landscape: { label: "Deitada", size: "1536x1024", ratio: "3/2" },
 };
+
+/**
+ * Animações do modelo 3D (biblioteca `preset:biped:*` do Tripo, que funciona no esqueleto ActorCore).
+ * - SELECTED_ANIMATIONS: vêm grátis com todo personagem. Foram geradas uma vez num boneco de referência e são
+ *   reaproveitadas no esqueleto de cada personagem (src/assets/animacoes.json, scripts/gerar-animacoes.mts).
+ * - As outras da biblioteca: o cliente libera ANIMATIONS_PER_PACK por ANIMATION_PACK_PRICE_CENTS (o dono gera sem
+ *   pagar); essas são geradas no Tripo sob medida para o personagem (US$ 0,10 cada).
+ * Tudo com o boneco no lugar (sem sair andando), para o visualizador e o vídeo.
+ */
+export const ANIMATION_LABEL = {
+  // seleção grátis
+  idle: "Parado",
+  agree: "Concordando",
+  cheer: "Comemorando",
+  clap: "Aplaudindo",
+  complain_01: "Reclamando",
+  afraid: "Com medo",
+  scared_01: "Assustado",
+  fold_arms: "Braços cruzados",
+  greet_02: "Cumprimentando",
+  defeat_02: "Derrota",
+  depressed: "Deprimido",
+  laugh_02: "Rindo",
+  look_around: "Olhando ao redor",
+  // biblioteca (pagas)
+  angry_01: "Bravo 1",
+  angry_02: "Bravo 2",
+  angry_03: "Bravo 3",
+  basketball_shot: "Arremesso de basquete",
+  bow: "Reverência",
+  box_01: "Boxe 1",
+  box_02: "Boxe 2",
+  box_03: "Boxe 3",
+  cast_a_spell: "Lançando feitiço",
+  chop: "Golpe de machado",
+  climb: "Escalando",
+  complain_02: "Reclamando 2",
+  cross_body_crunch: "Abdominal cruzado",
+  crossover_dribble: "Drible cruzado",
+  cry: "Chorando",
+  dance_01: "Dança 1",
+  dance_02: "Dança 2",
+  dance_03: "Dança 3",
+  dance_04: "Dança 4",
+  dance_05: "Dança 5",
+  dance_06: "Dança 6",
+  defeat_03: "Derrota 2",
+  dig: "Cavando",
+  dive: "Mergulhando",
+  dribble: "Driblando",
+  fall: "Caindo",
+  fire: "Disparando",
+  flee_01: "Fugindo 1",
+  flee_02: "Fugindo 2",
+  flip: "Mortal",
+  football_catch: "Agarrando a bola",
+  football_save: "Defesa de goleiro",
+  football_pass: "Passe de bola",
+  freaky: "Esquisito",
+  frightened: "Apavorado",
+  front_kick_01: "Chute frontal 1",
+  front_kick_02: "Chute frontal 2",
+  frustrated_01: "Frustrado 1",
+  frustrated_02: "Frustrado 2",
+  golf: "Golfe",
+  greet_01: "Cumprimentando 2",
+  greet_03: "Cumprimentando 3",
+  greet_04: "Cumprimentando 4",
+  heart_pose: "Coração com as mãos",
+  hit_to_body_01: "Golpe no corpo 1",
+  hit_to_body_02: "Golpe no corpo 2",
+  hit_to_head: "Golpe na cabeça",
+  hit_to_side: "Golpe de lado",
+  hit_to_stomach: "Golpe na barriga",
+  hug: "Abraço",
+  hurt: "Levando dano",
+  jump_down: "Pulando para baixo",
+  jump: "Pulando",
+  jump_rope_01: "Pulando corda 1",
+  jump_rope_02: "Pulando corda 2",
+  laugh_01: "Rindo 2",
+  lift_heavy: "Levantando peso",
+  make_a_call_01: "Ligando 1",
+  make_a_call_02: "Ligando 2",
+  pitch_baseball: "Arremesso de beisebol",
+  play_mobile_game: "Jogando no celular",
+  play_video_game: "Jogando videogame",
+  "press-up": "Flexão",
+  run_upstairs: "Subindo escada",
+  run: "Correndo",
+  scared_02: "Assustado 2",
+  scratch: "Coçando a cabeça",
+  shoot: "Atirando",
+  shovel: "Usando pá",
+  sing_01: "Cantando 1",
+  sing_02: "Cantando 2",
+  sing_03: "Cantando 3",
+  sing_04: "Cantando 4",
+  sit: "Sentando",
+  slash: "Golpe de espada",
+  sob: "Soluçando",
+  standing_relax: "Relaxado",
+  surf: "Surfando",
+  swagger: "Andando com estilo",
+  swim: "Nadando",
+  turn: "Virando",
+  victory_celebration: "Comemorando vitória",
+  volleyball: "Vôlei",
+  wait: "Esperando",
+  walk: "Andando",
+  warm_up: "Aquecendo",
+  wave_goodbye_01: "Dando tchau 1",
+  wave_goodbye_02: "Dando tchau 2",
+} as const;
+export type Animation = keyof typeof ANIMATION_LABEL;
+export const ANIMATIONS = Object.keys(ANIMATION_LABEL) as Animation[];
+/** Vêm grátis com todo personagem (reaproveitadas). */
+export const SELECTED_ANIMATIONS = [
+  "idle",
+  "agree",
+  "cheer",
+  "clap",
+  "complain_01",
+  "afraid",
+  "scared_01",
+  "fold_arms",
+  "greet_02",
+  "defeat_02",
+  "depressed",
+  "laugh_02",
+  "look_around",
+] as const satisfies readonly Animation[];
+/** As que o cliente pode comprar (a biblioteca menos as que já vêm grátis). */
+export const EXTRA_ANIMATIONS = ANIMATIONS.filter((a) => !(SELECTED_ANIMATIONS as readonly string[]).includes(a));
+export const ANIMATIONS_PER_PACK = 2;
+export const ANIMATION_PACK_PRICE_CENTS = 500;
 
 export function formatBRL(cents: number) {
   return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });

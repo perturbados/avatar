@@ -48,11 +48,16 @@ export async function notifyMoney(event: MoneyEvent, order: Order) {
   const url = env().DISCORD_SALES_WEBHOOK_URL;
   if (!url || order.amount_cents <= 0 || order.granted_by) return;
   const value = (order.amount_cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-  const what = order.kind === "credits" ? `+${order.credits_qty} imagens` : "Personagem + 3 imagens";
+  const what =
+    order.kind === "credits"
+      ? `+${order.credits_qty} imagens`
+      : order.kind === "animations"
+        ? `${order.animations?.length ?? 2} animações 3D`
+        : "Personagem + 3 imagens";
   const [user, domain] = order.email.split("@");
   const who = `${user.slice(0, 2)}***@${domain ?? ""}`;
   const appUrl = env().APP_URL.replace(/\/$/, "");
-  const link = `${appUrl}/pedido/${order.kind === "credits" && order.parent_id ? order.parent_id : order.id}`;
+  const link = `${appUrl}/pedido/${order.kind !== "character" && order.parent_id ? order.parent_id : order.id}`;
   try {
     const res = await fetch(url, {
       method: "POST",

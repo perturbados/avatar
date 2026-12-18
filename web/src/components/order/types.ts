@@ -27,7 +27,7 @@ export type PublicOrder = {
   kind: OrderKind;
   parent_id: string | null;
   status: OrderStatus;
-  package: PackageId | "credits";
+  package: PackageId | "credits" | "animations";
   outfit: Outfit | null;
   poses: Pose[];
   credits_qty: number;
@@ -58,6 +58,23 @@ export type PublicOrder = {
   } | null;
   custom_poses: CustomPose[];
   credits_balance: number;
+  /** Modelo 3D (null: indisponível). `status` null = ainda não pedido (personagens de antes do 3D). */
+  model: {
+    status: "processing" | "ready" | "failed" | null;
+    /** Com esqueleto, como saiu do Tripo. */
+    glb: ImageLink | null;
+    /** O mesmo com as animações grátis (cada uma com o seu nome). */
+    animated: ImageLink | null;
+    free_animations: string[];
+  } | null;
+  animation_purchases: {
+    id: string;
+    status: OrderStatus;
+    animations: { id: string; glb: ImageLink | null }[];
+  }[];
+  /** Compra de animações: as escolhidas. */
+  animations: string[];
+  animation_pack: { size: number; price_cents: number };
   partners: { id: string; name: string | null; sheet_url: string }[];
   refund: { eligible: boolean; reason: string | null };
   pose_pack: { size: number; price_cents: number };

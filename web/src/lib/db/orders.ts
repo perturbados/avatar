@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "./client";
-import type { Aspect, Look, OrderKind, OrderStatus, Outfit, PackageId, Pose, Stage } from "@/lib/catalog";
+import type { Animation, Aspect, Look, OrderKind, OrderStatus, Outfit, PackageId, Pose, Stage } from "@/lib/catalog";
 
 /** Arquivos gerados por uma tentativa: a ficha do personagem e as poses do pacote. */
 /** `sheetCutout`: a ficha foi gerada já com o personagem em PNG à parte (fichas novas). */
@@ -32,10 +32,24 @@ export interface Order {
   sheet_cutout_attempt: number | null;
   /** "Gerar de novo": o que o cliente pediu de diferente no personagem. */
   regen_note: string | null;
+  /** Modelo 3D: versão da ficha (result_attempt) que ele usa. */
+  model_attempt: number | null;
+  model_status: "processing" | "ready" | "failed" | null;
+  /** Tarefa do Tripo com o esqueleto: é dela que saem as animações. */
+  model_task: string | null;
+  /** Tentativas de gerar o modelo desta versão da ficha. */
+  model_tries: number;
+  /** Processo que está gerando o modelo (detecta reinício do servidor no meio). */
+  model_worker: string | null;
+  model_error: string | null;
+  /** Quando o esqueleto atual (model_task) ficou pronto: o Tripo apaga as tarefas em 7 dias. */
+  model_ready_at: string | null;
+  /** Compra de animações: as animações escolhidas. */
+  animations: Animation[] | null;
   /** Admin que liberou o pedido sem pagamento (null = pedido pago). */
   granted_by: string | null;
   status: OrderStatus;
-  package: PackageId | "credits";
+  package: PackageId | "credits" | "animations";
   outfit: Outfit | null;
   poses: Pose[];
   /** Poses personalizadas incluídas no pacote. */
@@ -94,8 +108,8 @@ export interface PoseRequest {
   completed_at: string | null;
 }
 
-const JSON_COLS = ["poses", "payment_data", "outputs"] as const;
-const DATE_COLS = ["created_at", "updated_at", "paid_at", "dispatched_at", "completed_at", "input_deleted_at"] as const;
+const JSON_COLS = ["poses", "payment_data", "outputs", "animations"] as const;
+const DATE_COLS = ["created_at", "updated_at", "paid_at", "dispatched_at", "completed_at", "input_deleted_at", "model_ready_at"] as const;
 
 function hydrate(row: Record<string, unknown>): Order {
   const o = { ...row } as Record<string, unknown>;
@@ -104,6 +118,7 @@ function hydrate(row: Record<string, unknown>): Order {
   o.id = String(o.id);
   if (o.parent_id != null) o.parent_id = String(o.parent_id);
   o.progress = Number(o.progress ?? 0);
+  o.model_tries = Number(o.model_tries ?? 0);
   return o as unknown as Order;
 }
 
@@ -133,16 +148,18 @@ export async function createOrder(input: {
   amount_cents: number;
   payment_provider: string;
   input_key?: string | null;
+  animations?: Animation[] | null;
 }) {
   const d = await db();
   const t = now();
   await d.run(
     `insert into orders (id, kind, parent_id, user_id, email, name, granted_by, status, package, outfit, poses, pose_credits, credits_qty,
-       amount_cents, payment_provider, input_key, created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?j, ?, ?, ?, ?, ?, ?, ?)`,
+       amount_cents, payment_provider, input_key, animations, created_at, updated_at)
+     values (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?j, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [input.id, input.kind, input.parent_id ?? null, input.user_id, input.email, input.name ?? null, input.granted_by ?? null, input.package,
       input.outfit ?? null, JSON.stringify(input.poses), input.pose_credits ?? 0, input.credits_qty ?? 0,
-      input.amount_cents, input.payment_provider, input.input_key ?? null, t, t],
+      input.amount_cents, input.payment_provider, input.input_key ?? null,
+      input.animations ? JSON.stringify(input.animations) : null, t, t],
   );
   return (await getOrder(input.id))!;
 }
@@ -449,5 +466,106 @@ export async function failPoseRequest(id: string, reason: string, error: string)
 export async function listCreditOrders(parentId: string) {
   const d = await db();
   const rows = await d.all(`select * from orders where parent_id = ? and kind = 'credits' order by created_at desc limit 50`, [parentId]);
+  return rows.map(hydrate);
+}
+
+// ---------------- modelo 3D do personagem ----------------
+
+/**
+ * Começa (ou recomeça) o modelo 3D da versão `attempt` da ficha. Conta as tentativas dessa versão; uma versão
+ * nova da ficha zera a contagem. Devolve false se outro processo já está gerando essa mesma versão.
+ */
+export async function beginModel(id: string, attempt: number, worker: string) {
+  const d = await db();
+  const n = await d.run(
+    `update orders set model_attempt = ?, model_status = 'processing', model_worker = ?, model_error = null, model_task = null,
+       model_tries = case when model_attempt = ? then model_tries + 1 else 1 end
+     where id = ? and kind = 'character'
+       and not (coalesce(model_status, '') = 'processing' and coalesce(model_attempt, -1) = ? and coalesce(model_worker, '') = ?)`,
+    [attempt, worker, attempt, id, attempt, worker],
+  );
+  return n === 1;
+}
+
+export async function finishModel(id: string, attempt: number, task: string) {
+  const d = await db();
+  const n = await d.run(
+    `update orders set model_status = 'ready', model_task = ?, model_error = null, model_ready_at = ?
+     where id = ? and model_attempt = ? and model_status = 'processing'`,
+    [task, now(), id, attempt],
+  );
+  return n === 1;
+}
+
+export async function failModel(id: string, attempt: number, error: string) {
+  const d = await db();
+  const n = await d.run(
+    `update orders set model_status = 'failed', model_error = ? where id = ? and model_attempt = ? and model_status = 'processing'`,
+    [error.slice(0, 2000), id, attempt],
+  );
+  return n === 1;
+}
+
+/** O esqueleto foi refeito (a tarefa antiga do Tripo expirou): as próximas animações saem da nova. */
+export async function setModelTask(id: string, attempt: number, task: string) {
+  const d = await db();
+  await d.run(`update orders set model_task = ?, model_ready_at = ? where id = ? and model_attempt = ?`, [task, now(), id, attempt]);
+}
+
+/** Modelos 3D em andamento (a varredura retoma os que ficaram órfãos com um reinício do servidor). */
+export async function listModelJobs() {
+  const d = await db();
+  const rows = await d.all(`select * from orders where kind = 'character' and model_status = 'processing' limit 200`);
+  return rows.map(hydrate);
+}
+
+// ---------------- compras de animações ----------------
+
+/** Compra de animações paga: reserva a geração (só um processo ganha). */
+export async function beginAnimations(id: string, callId: string) {
+  const d = await db();
+  const t = now();
+  const n = await d.run(
+    `update orders set status = 'processing', attempt = attempt + 1, pipeline_call_id = ?, dispatched_at = ?, stage_message = null, updated_at = ?
+     where id = ? and kind = 'animations' and status = 'paid'`,
+    [callId, t, t, id],
+  );
+  return n === 1;
+}
+
+export async function completeAnimations(id: string) {
+  const d = await db();
+  const t = now();
+  const n = await d.run(
+    `update orders set status = 'completed', completed_at = ?, updated_at = ? where id = ? and kind = 'animations' and status = 'processing'`,
+    [t, t, id],
+  );
+  return n === 1;
+}
+
+export async function failAnimations(id: string, error: string) {
+  const d = await db();
+  const n = await d.run(
+    `update orders set status = 'failed', failure_reason = 'internal', error_log = ?, updated_at = ?
+     where id = ? and kind = 'animations' and status = 'processing'`,
+    [error.slice(0, 4000), now(), id],
+  );
+  return n === 1;
+}
+
+/** Compra de animações que falhou: volta para 'paid' para tentar de novo. */
+export async function retryAnimations(id: string) {
+  const d = await db();
+  const n = await d.run(`update orders set status = 'paid', updated_at = ? where id = ? and kind = 'animations' and status = 'failed'`, [now(), id]);
+  return n === 1;
+}
+
+/** Compras de animações de um personagem (mais novas primeiro). */
+export async function listAnimationOrders(parentId: string) {
+  const d = await db();
+  const rows = await d.all(
+    `select * from orders where parent_id = ? and kind = 'animations' and deleted_at is null order by created_at desc limit 50`,
+    [parentId],
+  );
   return rows.map(hydrate);
 }

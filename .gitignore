@@ -23,3 +23,6 @@ certs/
 experiments/entrada/
 experiments/saida/
 __pycache__/
+
+# chave da API do Tripo (3D)
+keytripo

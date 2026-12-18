@@ -228,4 +228,13 @@ export const keys = {
   customCutout: (orderId: string, requestId: string) => `outputs/${orderId}/custom/${requestId}-personagem.png`,
   /** Ficha (T-pose) sem o cenário, em PNG transparente; gerada quando o cliente pede. */
   sheetCutout: (orderId: string, attempt: number) => `outputs/${orderId}/a${attempt}/personagem.png`,
+  /** Modelo 3D com esqueleto (GLB, como saiu do Tripo) da versão `attempt` da ficha. */
+  model: (orderId: string, attempt: number) => `outputs/${orderId}/a${attempt}/modelo-3d.glb`,
+  /** O mesmo modelo sem esqueleto: base para refazer o esqueleto se a tarefa do Tripo expirar. */
+  modelBase: (orderId: string, attempt: number) => `outputs/${orderId}/a${attempt}/modelo-3d-base.glb`,
+  /** O modelo com esqueleto + as animações grátis (todas no mesmo GLB, cada uma com o seu nome). */
+  modelAnimated: (orderId: string, attempt: number) => `outputs/${orderId}/a${attempt}/modelo-3d-animado.glb`,
+  /** Modelo 3D animado (GLB, como saiu do Tripo) de uma animação comprada. */
+  animation: (orderId: string, purchaseId: string, animation: string) =>
+    `outputs/${orderId}/animacoes/${purchaseId}/${animation}.glb`,
 };

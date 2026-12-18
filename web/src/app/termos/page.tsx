@@ -1,6 +1,13 @@
 import Link from "next/link";
 import { LegalPage } from "@/components/legal-page";
-import { IMAGES_PER_PACKAGE, PACKAGE_PRICE_CENTS, formatBRL } from "@/lib/catalog";
+import {
+  ANIMATIONS_PER_PACK,
+  ANIMATION_PACK_PRICE_CENTS,
+  IMAGES_PER_PACKAGE,
+  PACKAGE_PRICE_CENTS,
+  SELECTED_ANIMATIONS,
+  formatBRL,
+} from "@/lib/catalog";
 import { SELLER } from "@/lib/seller";
 
 // gerada na hora: página fixa fica presa no cache da frente do site (ver lib/assets.ts)
@@ -42,6 +49,16 @@ export default function TermosPage() {
           mesmo valor, {price}.
         </li>
         <li>
+          <strong>Modelo 3D:</strong> o pacote inclui o personagem em 3D low poly com esqueleto (arquivo GLB) e{" "}
+          {SELECTED_ANIMATIONS.length} animações prontas, com vídeo de cada uma. O modelo é feito por inteligência
+          artificial a partir da ficha do personagem e fica pronto alguns minutos depois dela.
+        </li>
+        <li>
+          <strong>Mais animações:</strong> você pode liberar {ANIMATIONS_PER_PACK} animações à sua escolha, de uma
+          biblioteca maior, por {formatBRL(ANIMATION_PACK_PRICE_CENTS)}. Elas são geradas sob medida para o seu personagem
+          logo depois do pagamento.
+        </li>
+        <li>
           O personagem tem <strong>1 nova geração grátis</strong>, caso você não goste do primeiro resultado.
         </li>
       </ul>
@@ -78,6 +95,11 @@ export default function TermosPage() {
         <li>
           A mesma regra vale para cada compra de mais {IMAGES_PER_PACKAGE} imagens: reembolso só se nenhuma delas tiver
           sido gerada.
+        </li>
+        <li>
+          A compra de mais animações é gerada logo depois do pagamento, por isso não tem reembolso por desistência (você é
+          avisado antes de pagar). Se elas não puderem ser geradas por um problema nosso, o valor é estornado. Quem
+          compra animações de um personagem não pode mais desistir do pacote desse personagem.
         </li>
         <li>Estornos de cartão seguem os prazos do Mercado Pago e da operadora do cartão.</li>
       </ul>

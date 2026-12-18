@@ -1,0 +1,169 @@
+import fs from "node:fs";
+import { beforeAll, describe, expect, it } from "vitest";
+
+const DIR = `/tmp/retro-avatar-test-3d-${process.pid}`;
+beforeAll(() => {
+  process.env.APP_SECRET = "test-app-secret-0123456789";
+  process.env.DATA_DIR = DIR;
+  fs.rmSync(DIR, { recursive: true, force: true });
+});
+
+/** Boneco mínimo no formato do Tripo: BoneRoot > Hip > Spine > Head, com a pose inicial `rest` de cada osso. */
+async function skeleton(rest: Record<string, number[]>, hipY: number, anim?: Record<string, number[][]>) {
+  const { writeGlb, addAccessor } = await import("@/lib/glb");
+  const names = ["BoneRoot", "Hip", "Spine", "Head"];
+  const g = {
+    json: {
+      asset: { version: "2.0" },
+      nodes: names.map((name, i) => ({
+        name,
+        rotation: rest[name],
+        translation: name === "Hip" ? [0, hipY, 0] : [0, 0.3, 0],
+        ...(i < names.length - 1 ? { children: [i + 1] } : {}),
+      })),
+      skins: [{ joints: [1, 2, 3] }],
+      accessors: [],
+      bufferViews: [],
+      buffers: [{ byteLength: 0 }],
+    },
+    bin: Buffer.alloc(0),
+  } as unknown as import("@/lib/glb").Glb;
+  if (anim) {
+    const F = Object.values(anim)[0].length;
+    const input = addAccessor(g, new Float32Array([...Array(F).keys()].map((f) => f / 30)), "SCALAR", true);
+    g.json.animations = [{ name: "teste", samplers: [], channels: [] }];
+    for (const [name, frames] of Object.entries(anim)) {
+      const out = addAccessor(g, new Float32Array(frames.flat()), "VEC4");
+      g.json.animations[0].samplers.push({ input, output: out });
+      g.json.animations[0].channels.push({ sampler: g.json.animations[0].samplers.length - 1, target: { node: names.indexOf(name), path: "rotation" } });
+    }
+  }
+  return writeGlb(g);
+}
+
+const axis = (x: number, y: number, z: number, deg: number) => {
+  const h = (deg * Math.PI) / 360;
+  const n = Math.hypot(x, y, z);
+  return [(x / n) * Math.sin(h), (y / n) * Math.sin(h), (z / n) * Math.sin(h), Math.cos(h)];
+};
+const angle = (a: ArrayLike<number>, b: ArrayLike<number>) => {
+  const d = Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
+  return (2 * Math.acos(Math.min(1, d)) * 180) / Math.PI;
+};
+
+describe("animações reaproveitadas entre esqueletos", async () => {
+  const { extractClip, applyClips } = await import("@/lib/anim-library");
+  const { readGlb, readAccessor, parents, qmul, rest } = await import("@/lib/glb");
+
+  const restA = { BoneRoot: [0, 0, 0, 1], Hip: axis(1, 0, 0, -90), Spine: axis(0, 0, 1, 10), Head: axis(0, 1, 0, 5) };
+  const restB = { BoneRoot: [0, 0, 0, 1], Hip: axis(1, 0, 0, -90), Spine: axis(0, 0, 1, -25), Head: axis(1, 0, 0, 40) };
+  const frames = (base: number[], ax: [number, number, number]) =>
+    [0, 15, 30].map((deg) => qmul(base, axis(...ax, deg)) as number[]);
+  const anim = { Spine: frames(restA.Spine, [0, 1, 0]), Head: frames(restA.Head, [1, 0, 0]) };
+
+  /** Rotação no mundo de cada osso em cada quadro. */
+  function worldFrames(glb: Buffer) {
+    const g = readGlb(glb);
+    const a = g.json.animations![0];
+    const p = parents(g.json);
+    const local = new Map<number, Float32Array>();
+    for (const c of a.channels) local.set(c.target.node, readAccessor(g, a.samplers[c.sampler].output));
+    const F = readAccessor(g, a.samplers[0].input).length;
+    const out: Record<string, number[][]> = {};
+    for (let f = 0; f < F; f++) {
+      const w = (i: number): number[] => {
+        const l = local.get(i);
+        const q = l ? Array.from(l.subarray(f * 4, f * 4 + 4)) : rest(g.json.nodes[i]);
+        return p.has(i) ? qmul(w(p.get(i)!), q) : q;
+      };
+      g.json.nodes.forEach((n, i) => (out[n.name!] ??= []).push(w(i)));
+    }
+    return out;
+  }
+
+  it("no próprio boneco, reproduz a animação original", async () => {
+    const rigA = await skeleton(restA, 1);
+    const animA = await skeleton(restA, 1, anim);
+    const ex = extractClip(rigA, animA);
+    const lib = { version: 1 as const, bones: ex.bones, hipHeight: ex.hipHeight, clips: { teste: ex.clip } };
+    const want = worldFrames(animA);
+    const got = worldFrames(applyClips(rigA, lib, ["teste"]));
+    for (const bone of ["Spine", "Head"])
+      for (let f = 0; f < 3; f++) expect(angle(got[bone][f], want[bone][f])).toBeLessThan(0.05);
+  });
+
+  it("em outro boneco (pose inicial diferente), cada osso gira o mesmo tanto em relação à pose dele", async () => {
+    const rigA = await skeleton(restA, 1);
+    const ex = extractClip(rigA, await skeleton(restA, 1, anim));
+    const lib = { version: 1 as const, bones: ex.bones, hipHeight: ex.hipHeight, clips: { teste: ex.clip } };
+    const rigB = await skeleton(restB, 0.8);
+    const out = applyClips(rigB, lib, ["teste"]);
+    const a = worldFrames(await skeleton(restA, 1, anim));
+    const b = worldFrames(out);
+    const restWorldA = worldFrames(await skeleton(restA, 1, { Spine: [restA.Spine] }));
+    const restWorldB = worldFrames(await skeleton(restB, 0.8, { Spine: [restB.Spine] }));
+    const { qinv } = await import("@/lib/glb");
+    for (const bone of ["Spine", "Head"]) {
+      for (let f = 0; f < 3; f++) {
+        const dA = qmul(a[bone][f], qinv(restWorldA[bone][0]));
+        const dB = qmul(b[bone][f], qinv(restWorldB[bone][0]));
+        expect(angle(dA, dB)).toBeLessThan(0.05);
+      }
+    }
+    // o resultado é um GLB válido com a animação pelo nome
+    expect(readGlb(out).json.animations?.map((x) => x.name)).toEqual(["teste"]);
+  });
+});
+
+describe("GLB de exemplo do modo simulado", async () => {
+  const { renderMockGlb } = await import("@/lib/mock-glb");
+  const { readGlb } = await import("@/lib/glb");
+  it("é um GLB válido, com uma animação por nome", () => {
+    const g = readGlb(renderMockGlb({ animations: ["clap", "idle"] }));
+    expect(g.json.animations?.map((a) => a.name)).toEqual(["clap", "idle"]);
+    expect(g.bin.length).toBe((g.json as { buffers: { byteLength: number }[] }).buffers[0].byteLength);
+  });
+  it("abre no leitor de GLB do three.js (o mesmo do visualizador)", async () => {
+    const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
+    const buf = renderMockGlb({ animations: ["clap"] });
+    const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    const gltf = await new GLTFLoader().parseAsync(ab, "");
+    expect(gltf.animations.map((a) => a.name)).toEqual(["clap"]);
+    expect(gltf.scene.children.length).toBe(1);
+  });
+});
+
+describe("pedidos: modelo 3D e compra de animações no banco", async () => {
+  const repo = await import("@/lib/db/orders");
+  const base = { user_id: "u1", email: "a@b.c", poses: [], amount_cents: 500, payment_provider: "mock" };
+
+  it("aceita pedido de animações (regra do banco) e guarda as escolhidas", async () => {
+    await repo.createOrder({ ...base, id: "00000000-0000-4000-8000-000000000001", kind: "character", package: "basic" });
+    await repo.createOrder({
+      ...base,
+      id: "00000000-0000-4000-8000-000000000002",
+      kind: "animations",
+      package: "animations",
+      parent_id: "00000000-0000-4000-8000-000000000001",
+      animations: ["dance_01", "sit"],
+    });
+    const o = await repo.getOrder("00000000-0000-4000-8000-000000000002");
+    expect(o?.animations).toEqual(["dance_01", "sit"]);
+    expect((await repo.listAnimationOrders("00000000-0000-4000-8000-000000000001")).length).toBe(1);
+  });
+
+  it("modelo: um processo por vez, conta as tentativas por versão da ficha", async () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    expect(await repo.beginModel(id, 1, "w1")).toBe(true);
+    expect(await repo.beginModel(id, 1, "w1")).toBe(false); // já gerando neste processo
+    expect(await repo.failModel(id, 1, "erro")).toBe(true);
+    expect(await repo.beginModel(id, 1, "w1")).toBe(true);
+    expect((await repo.getOrder(id))?.model_tries).toBe(2);
+    expect(await repo.finishModel(id, 1, "task-1")).toBe(true);
+    const o = await repo.getOrder(id);
+    expect([o?.model_status, o?.model_task, !!o?.model_ready_at]).toEqual(["ready", "task-1", true]);
+    // ficha nova: começa a contar de novo
+    expect(await repo.beginModel(id, 2, "w1")).toBe(true);
+    expect((await repo.getOrder(id))?.model_tries).toBe(1);
+  });
+});

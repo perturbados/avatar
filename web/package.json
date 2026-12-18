@@ -13,6 +13,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1191.0",
     "@base-ui/react": "^1.9.0",
+    "@google/model-viewer": "^4.4.0",
     "@mercadopago/sdk-react": "^1.2.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
@@ -38,6 +39,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.183.1",
     "eslint": "^10",
     "eslint-config-next": "16.5.2",
     "tailwindcss": "4.3.3",

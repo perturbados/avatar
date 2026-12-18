@@ -6,4 +6,4 @@ export const SELLER = {
 } as const;
 
 /** Data da última atualização dos Termos de uso e da Política de privacidade. */
-export const LEGAL_UPDATED_AT = "16 de dezembro de 2026";
+export const LEGAL_UPDATED_AT = "18 de dezembro de 2026";

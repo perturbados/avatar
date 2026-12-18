@@ -3,18 +3,19 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, ArrowLeft, CheckCircle2, LogIn, RotateCcw } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, Loader2, LogIn, RotateCcw } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/hooks/use-session";
-import { PACKAGE_INFO, formatBRL } from "@/lib/catalog";
+import { ANIMATION_LABEL, PACKAGE_INFO, formatBRL, type Animation } from "@/lib/catalog";
 import { PaymentPanel } from "./payment-panel";
 import { DeletePendingButton } from "./delete-pending";
 import { OrderName } from "./order-name";
 import { ProgressPanel } from "./progress-panel";
 import { RefundPanel } from "./refund-panel";
+import { ModelPanel } from "./model-panel";
 import { ResultsPanel } from "./results-panel";
 import type { PublicOrder } from "./types";
 
@@ -53,7 +54,9 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
     (!order ||
       ["pending", "paid", "processing"].includes(order.status) ||
       order.custom_poses.some((p) => p.status === "processing") ||
-      order.results?.sheet_cutout_state === "processing");
+      order.results?.sheet_cutout_state === "processing" ||
+      order.model?.status === "processing" ||
+      order.animation_purchases.some((p) => p.status === "paid" || p.status === "processing"));
   const pending = order?.status === "pending";
 
   // Atualização ao vivo: consulta a cada 2s enquanto houver algo em andamento. Volta a consultar sozinha
@@ -102,19 +105,24 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
 
   const showProgress = order.kind === "character" && (order.status === "paid" || order.status === "processing");
   const isCredits = order.kind === "credits";
+  const isAnimations = order.kind === "animations";
+  const isPurchase = isCredits || isAnimations;
+  const animNames = order.animations.map((a) => ANIMATION_LABEL[a as Animation] ?? a).join(" e ");
 
   return (
     <div className="space-y-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-2">
           <p className="font-mono text-xs text-muted-foreground">Pedido {order.id.slice(0, 8)}</p>
-          {isCredits && order.parent_id && (
+          {isPurchase && order.parent_id && (
             <Link href={`/pedido/${order.parent_id}`} className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
               <ArrowLeft className="size-4" /> Voltar ao personagem
             </Link>
           )}
           {isCredits ? (
             <h1 className="font-heading text-lg">+{order.credits_qty} imagens</h1>
+          ) : isAnimations ? (
+            <h1 className="font-heading text-lg">Animações 3D: {animNames}</h1>
           ) : (
             <OrderName
               orderId={order.id}
@@ -125,8 +133,8 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
             />
           )}
           <p className="text-sm text-muted-foreground">
-            {!isCredits && order.poses.length > 0 && <>{order.poses.length} poses prontas · </>}
-            {!isCredits && order.results && (
+            {!isPurchase && order.poses.length > 0 && <>{order.poses.length} poses prontas · </>}
+            {!isPurchase && order.results && (
               <>
                 {order.credits_balance} {order.credits_balance === 1 ? "imagem disponível" : "imagens disponíveis"} ·{" "}
               </>
@@ -173,6 +181,27 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
         </Alert>
       )}
 
+      {isAnimations && (order.status === "paid" || order.status === "processing" || order.status === "completed") && (
+        <Alert>
+          {order.status === "completed" ? <CheckCircle2 /> : <Loader2 className="animate-spin" />}
+          <AlertTitle>
+            {order.status === "completed" ? "Animações prontas!" : "Pagamento confirmado: gerando as animações…"}
+          </AlertTitle>
+          <AlertDescription className="space-y-3">
+            <p>
+              {order.status === "completed"
+                ? `${animNames}: já estão no modelo 3D do personagem, com vídeo e GLB para baixar.`
+                : "Leva cerca de 1 minuto. Elas aparecem no modelo 3D, na página do personagem."}
+            </p>
+            {order.parent_id && (
+              <Button nativeButton={false} render={<Link href={`/pedido/${order.parent_id}`} />}>
+                Ver no personagem
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+
       {order.status === "refunded" && !order.failure_reason && (
         <Alert>
           <CheckCircle2 />
@@ -187,7 +216,7 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
       {(order.status === "failed" || (order.status === "refunded" && !!order.failure_reason)) && (
         <Alert variant="destructive">
           <AlertTriangle />
-          <AlertTitle>Não conseguimos gerar seu personagem</AlertTitle>
+          <AlertTitle>{isAnimations ? "Não conseguimos gerar as animações" : "Não conseguimos gerar seu personagem"}</AlertTitle>
           <AlertDescription>
             {order.failure_reason === "moderation"
               ? "A foto não passou no nosso filtro de conteúdo."
@@ -202,6 +231,8 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
       )}
 
       {order.results && <ResultsPanel order={order} onChange={load} />}
+
+      {order.results && <ModelPanel order={order} onChange={load} />}
 
       <RefundPanel order={order} onChange={load} />
 

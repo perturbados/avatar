@@ -17,8 +17,8 @@ export function RefundPanel({ order, onChange }: { order: PublicOrder; onChange:
     if (
       !confirm(
         `Desistir da compra e receber ${formatBRL(order.amount_cents)} de volta? ` +
-          (order.kind === "credits"
-            ? "Essas imagens deixam de ficar disponíveis."
+          (order.kind !== "character"
+            ? "Essa compra deixa de ficar disponível."
             : "O personagem e as imagens do pacote deixam de ficar disponíveis."),
       )
     )

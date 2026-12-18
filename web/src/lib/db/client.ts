@@ -86,6 +86,9 @@ async function createSqlite(dir: string): Promise<Db> {
  * - kind = 'character': cria o personagem (ficha + poses do pacote). `pose_credits` são as poses
  *   personalizadas que vieram no pacote.
  * - kind = 'credits': compra de poses extras para o personagem `parent_id` (`credits_qty` poses).
+ * - kind = 'animations': compra de animações do modelo 3D do personagem `parent_id` (as escolhidas em `animations`, JSON).
+ * Modelo 3D do personagem (Tripo): `model_attempt` é a versão da ficha que ele usa, `model_status` o andamento
+ * (processing | ready | failed) e `model_task` a tarefa do Tripo com o esqueleto (base das animações).
  * Saldo de poses = pose_credits + créditos comprados (pagos) - pedidos de pose que não falharam.
  */
 function ordersTable(pg: boolean, name = "orders") {
@@ -95,7 +98,7 @@ function ordersTable(pg: boolean, name = "orders") {
   return /* sql */ `
 create table if not exists ${name} (
   id ${id} primary key,
-  kind text not null default 'character' check (kind in ('character','credits')),
+  kind text not null default 'character' check (kind in ('character','credits','animations')),
   parent_id ${id},
   user_id text not null,
   email text not null,
@@ -103,9 +106,17 @@ create table if not exists ${name} (
   deleted_at text,
   sheet_cutout_attempt integer,
   regen_note text,
+  model_attempt integer,
+  model_status text,
+  model_task text,
+  model_tries integer not null default 0,
+  model_worker text,
+  model_error text,
+  model_ready_at ${ts},
+  animations text,
   granted_by text,
   status text not null check (status in ('pending','paid','processing','completed','failed','refunded')),
-  package text not null check (package in ('basic','complete','credits')),
+  package text not null check (package in ('basic','complete','credits','animations')),
   outfit text,
   poses ${json} not null,
   pose_credits integer not null default 0,
@@ -221,6 +232,21 @@ async function migrate(client: Db) {
   if (orderCols.size > 0 && !orderCols.has("sheet_cutout_attempt")) {
     await client.exec("alter table orders add column sheet_cutout_attempt integer");
   }
+  // modelo 3D do personagem e compras de animações
+  const modelCols: [string, string][] = [
+    ["model_attempt", "integer"],
+    ["model_status", "text"],
+    ["model_task", "text"],
+    ["model_tries", "integer not null default 0"],
+    ["model_worker", "text"],
+    ["model_error", "text"],
+    ["model_ready_at", client.dialect === "postgres" ? "timestamptz" : "text"],
+    ["animations", "text"],
+  ];
+  for (const [col, ddl] of modelCols) {
+    if (orderCols.size > 0 && !orderCols.has(col)) await client.exec(`alter table orders add column ${col} ${ddl}`);
+  }
+  if (orderCols.size > 0 && orderCols.has("kind")) await allowAnimationOrders(client);
 
   const cols = await columns(client, "orders");
   if (cols.size === 0 || cols.has("kind")) return; // banco novo ou já migrado
@@ -241,6 +267,12 @@ commit;`);
     return;
   }
   // SQLite não altera CHECK nem NOT NULL: recria a tabela e copia as colunas em comum
+  await rebuildSqliteOrders(client);
+}
+
+/** Recria a tabela orders no SQLite (não dá para alterar CHECK nem NOT NULL), copiando as colunas em comum. */
+async function rebuildSqliteOrders(client: Db) {
+  const cols = await columns(client, "orders");
   await client.exec(`drop table if exists orders_new; ${ordersTable(false, "orders_new")}`);
   const keep = [...(await columns(client, "orders_new"))].filter((c) => cols.has(c)).join(", ");
   await client.exec(`
@@ -248,6 +280,31 @@ begin;
 insert into orders_new (${keep}) select ${keep} from orders;
 drop table orders;
 alter table orders_new rename to orders;
+commit;`);
+}
+
+/** Bancos criados antes das animações: as regras (CHECK) de kind e package passam a aceitar 'animations'. */
+async function allowAnimationOrders(client: Db) {
+  if (client.dialect === "sqlite") {
+    const rows = await client.all<{ sql: string }>("select sql from sqlite_master where type = 'table' and name = 'orders'");
+    if (rows[0]?.sql.includes("'animations'")) return;
+    console.log("[db] orders: aceitando pedidos de animações");
+    await rebuildSqliteOrders(client);
+    return;
+  }
+  const checks = await client.all<{ name: string; def: string }>(
+    `select c.conname as name, pg_get_constraintdef(c.oid) as def from pg_constraint c
+       join pg_class t on t.oid = c.conrelid where t.relname = 'orders' and t.relnamespace = current_schema()::regnamespace and c.contype = 'c'`,
+  );
+  const old = checks.filter((c) => c.def.includes("'credits'") && !c.def.includes("'animations'"));
+  if (!old.length) return;
+  console.log("[db] orders: aceitando pedidos de animações");
+  const drops = old.map((c) => `alter table orders drop constraint "${c.name.replace(/"/g, "")}";`).join("\n");
+  await client.exec(`
+begin;
+${drops}
+alter table orders add constraint orders_kind_check check (kind in ('character','credits','animations'));
+alter table orders add constraint orders_package_check check (package in ('basic','complete','credits','animations'));
 commit;`);
 }
 

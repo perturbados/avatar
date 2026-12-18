@@ -12,6 +12,7 @@ const TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
+  ".glb": "model/gltf-binary",
 };
 
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/storage/[...key]">) {

@@ -74,6 +74,7 @@ Painel → app → **Settings → Environment Variables**. Variáveis do painel 
 | `DATABASE_URL` | a URL copiada na etapa 1 | Square Cloud → banco → Conexão |
 | `PIPELINE_DRIVER` | `openai` | (texto fixo) |
 | `OPENAI_API_KEY` | `sk-…` | https://platform.openai.com/api-keys (veja a etapa 9) |
+| `TRIPO_API_KEY` | `tsk_…` | https://platform.tripo3d.ai → API Keys (modelo 3D; sem ela o 3D fica desligado) |
 | `UNSAFE_ALLOW_MOCKS_IN_PRODUCTION` | `false` | (texto fixo) |
 | `STORAGE_DRIVER` | `squarecloud` | (texto fixo) |
 | `ADMIN_OWNER` | seu e-mail do SSO | único admin que gera sem pagar (vários separados por vírgula) |
@@ -138,6 +139,8 @@ As imagens são geradas pela API de imagens da OpenAI direto do app (não precis
 2. https://platform.openai.com/settings/organization/billing → coloque crédito e, de preferência, um **limite de gasto mensal**.
 3. Square Cloud → Environment Variables: `PIPELINE_DRIVER=openai` e `OPENAI_API_KEY=<a chave>` → **Restart**.
 4. Custo por pedido (qualidade `high`): cerca de US$ 0,05 por geração. Pacote = ficha (personagem em T-pose recortado + cenário em volta = 2) + 3 imagens × 2 gerações (personagem recortado + fundo) = 8 gerações (~US$ 0,40); +3 imagens = 6 gerações (~US$ 0,30). Nova geração do personagem = 2.
+
+Modelo 3D (Tripo, sem assinatura, crédito pré-pago em https://platform.tripo3d.ai/billing): todo personagem ganha o modelo 3D com esqueleto ActorCore (US$ 0,40 o modelo + US$ 0,25 o esqueleto ≈ US$ 0,65, ~80 s), já com as animações grátis (reaproveitadas, sem custo). Cada compra de mais 2 animações custa US$ 0,20 no Tripo. Coloque `TRIPO_API_KEY` nas variáveis e mantenha saldo: sem saldo, o modelo falha e o cliente vê "Tentar de novo".
 
 Opcionais: `OPENAI_IMAGE_QUALITY` (`low`/`medium`/`high`), `OPENAI_CONCURRENCY` (imagens ao mesmo tempo, padrão 4), `OPENAI_IMAGE_MODEL`, `OPENAI_TEXT_MODEL` (modelo pequeno que confere se o texto da roupa é mesmo roupa, padrão `gpt-5.4-nano`).
 

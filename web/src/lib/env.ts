@@ -59,6 +59,11 @@ const schema = z.object({
   OPENAI_TEXT_MODEL: z.string().default("gpt-5.4-nano"),
   /** Quantas imagens geramos ao mesmo tempo (limite de taxa da conta OpenAI). */
   OPENAI_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(4),
+  /**
+   * Chave da API do Tripo (modelo 3D com esqueleto e animações). Com PIPELINE_DRIVER=openai e sem a chave,
+   * o 3D fica desligado (o resto do site funciona). Com PIPELINE_DRIVER=mock, o 3D é simulado.
+   */
+  TRIPO_API_KEY: z.string().optional(),
 
   EMAIL_PROVIDER: z.enum(["console", "resend"]).default("console"),
   RESEND_API_KEY: z.string().optional(),
