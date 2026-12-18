@@ -140,7 +140,7 @@ As imagens são geradas pela API de imagens da OpenAI direto do app (não precis
 3. Square Cloud → Environment Variables: `PIPELINE_DRIVER=openai` e `OPENAI_API_KEY=<a chave>` → **Restart**.
 4. Custo por pedido (qualidade `high`): cerca de US$ 0,05 por geração. Pacote = ficha (personagem em T-pose recortado + cenário em volta = 2) + 3 imagens × 2 gerações (personagem recortado + fundo) = 8 gerações (~US$ 0,40); +3 imagens = 6 gerações (~US$ 0,30). Nova geração do personagem = 2.
 
-Modelo 3D (Tripo, sem assinatura, crédito pré-pago em https://platform.tripo3d.ai/billing): todo personagem ganha o modelo 3D com esqueleto ActorCore (US$ 0,40 o modelo + US$ 0,25 o esqueleto ≈ US$ 0,65, ~80 s), já com as animações grátis (reaproveitadas, sem custo). Cada compra de mais 2 animações custa US$ 0,20 no Tripo. Coloque `TRIPO_API_KEY` nas variáveis e mantenha saldo: sem saldo, o modelo falha e o cliente vê "Tentar de novo".
+Personagem 3D (Tripo, sem assinatura, crédito pré-pago em https://platform.tripo3d.ai/billing): opcional, R$ 5 por imagem ("Transformar em 3D"). Custo de cada um: a T-pose com a roupa da imagem (OpenAI, ~US$ 0,05; a ficha não precisa) + modelo e esqueleto ActorCore no Tripo (US$ 0,40 + US$ 0,25 ≈ US$ 0,65, ~80 s); as 13 animações grátis são reaproveitadas, sem custo. Cada compra de mais 2 animações (R$ 5) custa US$ 0,20 no Tripo. Coloque `TRIPO_API_KEY` nas variáveis e mantenha saldo: sem saldo, a geração falha, tenta de novo e depois estorna o cliente.
 
 Opcionais: `OPENAI_IMAGE_QUALITY` (`low`/`medium`/`high`), `OPENAI_CONCURRENCY` (imagens ao mesmo tempo, padrão 4), `OPENAI_IMAGE_MODEL`, `OPENAI_TEXT_MODEL` (modelo pequeno que confere se o texto da roupa é mesmo roupa, padrão `gpt-5.4-nano`).
 

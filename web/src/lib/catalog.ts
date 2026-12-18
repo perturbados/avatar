@@ -56,7 +56,6 @@ export const PACKAGE_INFO: Record<PackageId, { label: string; poses: readonly Po
       "Seu personagem de PS2 a partir da foto",
       `${IMAGES_PER_PACKAGE} imagens: você escolhe a pose, o fundo e a roupa`,
       "Cada imagem vem também com o personagem recortado (PNG transparente)",
-      "O personagem em 3D low poly, com 13 animações e vídeo de cada uma",
     ],
   },
   complete: {
@@ -68,7 +67,7 @@ export const PACKAGE_INFO: Record<PackageId, { label: string; poses: readonly Po
 };
 
 /** Pedido de personagem, compra de imagens extras ou compra de animações do modelo 3D de um personagem existente. */
-export const ORDER_KINDS = ["character", "credits", "animations"] as const;
+export const ORDER_KINDS = ["character", "credits", "model", "animations"] as const;
 export type OrderKind = (typeof ORDER_KINDS)[number];
 
 export const STAGES = ["sheet", "poses", "upload"] as const;
@@ -248,6 +247,11 @@ export const SELECTED_ANIMATIONS = [
 ] as const satisfies readonly Animation[];
 /** As que o cliente pode comprar (a biblioteca menos as que já vêm grátis). */
 export const EXTRA_ANIMATIONS = ANIMATIONS.filter((a) => !(SELECTED_ANIMATIONS as readonly string[]).includes(a));
+/**
+ * Personagem em 3D: o cliente escolhe uma imagem (ou a ficha) e paga MODEL_PRICE_CENTS. O site gera a T-pose do
+ * personagem com a roupa daquela imagem e o Tripo faz o modelo low poly com esqueleto, já com as animações grátis.
+ */
+export const MODEL_PRICE_CENTS = 500;
 export const ANIMATIONS_PER_PACK = 2;
 export const ANIMATION_PACK_PRICE_CENTS = 500;
 

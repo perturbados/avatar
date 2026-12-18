@@ -36,8 +36,10 @@ export class PaymentInputError extends Error {}
 const description = (o: Order) =>
   o.kind === "credits"
     ? `Retro Avatar - +${o.credits_qty} imagens`
-    : o.kind === "animations"
-      ? `Retro Avatar - ${o.animations?.length ?? 2} animações 3D`
+    : o.kind === "model"
+      ? "Retro Avatar - Personagem 3D"
+      : o.kind === "animations"
+        ? `Retro Avatar - ${o.animations?.length ?? 2} animações 3D`
       : `Retro Avatar - Personagem PS2 + ${IMAGES_PER_PACKAGE} imagens`;
 
 // ---------------- payload do Brick ----------------

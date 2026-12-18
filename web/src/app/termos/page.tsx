@@ -4,6 +4,7 @@ import {
   ANIMATIONS_PER_PACK,
   ANIMATION_PACK_PRICE_CENTS,
   IMAGES_PER_PACKAGE,
+  MODEL_PRICE_CENTS,
   PACKAGE_PRICE_CENTS,
   SELECTED_ANIMATIONS,
   formatBRL,
@@ -49,13 +50,14 @@ export default function TermosPage() {
           mesmo valor, {price}.
         </li>
         <li>
-          <strong>Modelo 3D:</strong> o pacote inclui o personagem em 3D low poly com esqueleto (arquivo GLB) e{" "}
-          {SELECTED_ANIMATIONS.length} animações prontas, com vídeo de cada uma. O modelo é feito por inteligência
-          artificial a partir da ficha do personagem e fica pronto alguns minutos depois dela.
+          <strong>Personagem 3D (opcional):</strong> em qualquer imagem do personagem (ou na ficha), o botão
+          &quot;Transformar em 3D&quot; faz, por {formatBRL(MODEL_PRICE_CENTS)}, o personagem em 3D low poly com esqueleto
+          (arquivo GLB), com a roupa daquela imagem e {SELECTED_ANIMATIONS.length} animações prontas, com vídeo de cada
+          uma. É feito por inteligência artificial logo depois do pagamento e fica pronto em alguns minutos.
         </li>
         <li>
-          <strong>Mais animações:</strong> você pode liberar {ANIMATIONS_PER_PACK} animações à sua escolha, de uma
-          biblioteca maior, por {formatBRL(ANIMATION_PACK_PRICE_CENTS)}. Elas são geradas sob medida para o seu personagem
+          <strong>Mais animações:</strong> para um personagem 3D, você pode liberar {ANIMATIONS_PER_PACK} animações à sua
+          escolha, de uma biblioteca maior, por {formatBRL(ANIMATION_PACK_PRICE_CENTS)}. Elas são geradas sob medida
           logo depois do pagamento.
         </li>
         <li>
@@ -97,9 +99,9 @@ export default function TermosPage() {
           sido gerada.
         </li>
         <li>
-          A compra de mais animações é gerada logo depois do pagamento, por isso não tem reembolso por desistência (você é
-          avisado antes de pagar). Se elas não puderem ser geradas por um problema nosso, o valor é estornado. Quem
-          compra animações de um personagem não pode mais desistir do pacote desse personagem.
+          O personagem 3D e as animações extras são gerados logo depois do pagamento, por isso não têm reembolso por
+          desistência (você é avisado antes de pagar). Se não puderem ser gerados por um problema nosso, o valor é
+          estornado. Quem transforma um personagem em 3D não pode mais desistir do pacote desse personagem.
         </li>
         <li>Estornos de cartão seguem os prazos do Mercado Pago e da operadora do cartão.</li>
       </ul>

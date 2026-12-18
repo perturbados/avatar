@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
+  Box,
   Download,
   Loader2,
   PenLine,
@@ -129,6 +130,13 @@ export function ResultsPanel({
           <CardTitle>Seu personagem</CardTitle>
           <CardDescription>
             É ele que aparece em todas as suas imagens.
+            {order.is_owner && order.model_price_cents !== null && (
+              <>
+                {" "}
+                Quer ele em 3D? Use <strong>Transformar em 3D</strong> na ficha ou em qualquer imagem: o boneco 3D sai
+                com a roupa daquela imagem.
+              </>
+            )}
           </CardDescription>
         </CardHeader>
         <CardContent
@@ -143,6 +151,7 @@ export function ResultsPanel({
               alt="Ficha do personagem"
               label="Personagem"
               filename="personagem.png"
+              to3d={<To3dButton order={order} source="sheet" />}
               extra={
                 !order.results.sheet_cutout && order.is_owner ? (
                   <SheetPngButton
@@ -557,7 +566,7 @@ function CustomPoses({
           <ul className="grid grid-cols-2 gap-3 md:grid-cols-3">
             {order.custom_poses.map((p) => (
               <li key={p.id}>
-                <CustomPoseCard pose={p} />
+                <CustomPoseCard pose={p} order={order} />
               </li>
             ))}
           </ul>
@@ -643,7 +652,7 @@ const ASPECT_ICON: Record<Aspect, typeof Square> = {
   landscape: RectangleHorizontal,
 };
 
-function CustomPoseCard({ pose }: { pose: CustomPose }) {
+function CustomPoseCard({ pose, order }: { pose: CustomPose; order: PublicOrder }) {
   const ratio = ASPECT_INFO[pose.aspect ?? "portrait"].ratio;
   const label = [
     pose.partner_order_id ? "a dois" : null,
@@ -661,6 +670,7 @@ function CustomPoseCard({ pose }: { pose: CustomPose }) {
         label={label}
         filename={`imagem-${pose.id.slice(0, 8)}.png`}
         ratio={ratio}
+        to3d={<To3dButton order={order} source={pose.id} />}
       />
     );
   }
@@ -745,10 +755,47 @@ function SheetPngButton({
   );
 }
 
+/**
+ * "Transformar em 3D" (só para o dono): compra o boneco 3D com a roupa desta imagem. Se a imagem já virou 3D,
+ * o botão leva até ele ("Ver em 3D").
+ */
+function To3dButton({ order, source }: { order: PublicOrder; source: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  if (!order.is_owner || order.model_price_cents === null) return null;
+  const existing = order.models3d.find((m) => m.source === source);
+
+  async function go() {
+    if (existing) return router.push(`/pedido/${existing.id}`);
+    setBusy(true);
+    const res = await fetch(`/api/orders/${order.id}/model`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error(data.error ?? "Não foi possível transformar em 3D.");
+      setBusy(false);
+      return;
+    }
+    router.push(`/pedido/${data.id}`);
+  }
+
+  const price = order.model_price_cents === 0 ? "grátis (dono)" : formatBRL(order.model_price_cents);
+  return (
+    <Button variant="secondary" size="sm" className="w-full rounded-none border-t" disabled={busy} onClick={go}>
+      {busy ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Box data-icon="inline-start" />}
+      {existing ? "Ver em 3D" : `Transformar em 3D · ${price}`}
+    </Button>
+  );
+}
+
 function ImageCard({
   image,
   cutout,
   extra,
+  to3d,
   alt,
   label,
   filename,
@@ -759,6 +806,8 @@ function ImageCard({
   cutout?: ImageLink | null;
   /** Conteúdo no lugar do botão do recorte (ex.: pedir o PNG da ficha). */
   extra?: React.ReactNode;
+  /** Botão "Transformar em 3D". */
+  to3d?: React.ReactNode;
   alt: string;
   label: string;
   filename: string;
@@ -815,6 +864,7 @@ function ImageCard({
         </Button>
       )}
       {!cutout && extra}
+      {to3d}
     </div>
   );
 }

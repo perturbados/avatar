@@ -560,6 +560,34 @@ export function generateSheetCutout(sheet: Buffer) {
   });
 }
 
+/**
+ * Personagem 3D: a ficha (quem é o personagem) + uma imagem dele (a roupa) → o personagem com ESSA roupa em
+ * T-pose, sem fundo (PNG transparente). É a entrada do modelo 3D.
+ */
+export function generateTposeFromImage(sheet: Buffer, image: Buffer) {
+  return imageCall({
+    images: [
+      { data: sheet, mime: "image/png", name: "ficha.png" },
+      { data: image, mime: "image/png", name: "imagem.png" },
+    ],
+    prompt:
+      "The SAME PS2-era low-poly character from the FIRST image (identity reference): identical face, head, hair, " +
+      "skin tone, body build and proportions, the same very low-poly blocky body and face and the same retro PS2 " +
+      "render. Dress them EXACTLY as they are dressed in the SECOND image: the same clothes, colors, prints, shoes, " +
+      "hat and accessories (if the second image shows two people, use the one who is the character from the first " +
+      "image). Any part of the outfit the second image does not show (for example the legs or the shoes) stays as " +
+      "in the first image. Ignore everything else in the second image: no props, no objects in the hands, no " +
+      "scenery. Show the full body from head to feet in a strict T-pose, like a 3D character reference for " +
+      "rigging: standing straight and facing the camera directly (front view), both arms stretched straight out to " +
+      "the sides, horizontal at shoulder height, palms facing down, fingers straight and together, legs straight " +
+      "and slightly apart, feet pointing forward, neutral relaxed face, nothing in the hands. Eye-level camera at a " +
+      "medium distance, the whole figure including both hands fully inside the frame. Only the character, isolated " +
+      "on a transparent background: no background, no floor, no ground shadow, no scenery, no other people, no " +
+      "text. Clean edges.",
+    transparent: true,
+  });
+}
+
 /** Ficha → pose do pacote (PNG). */
 export function generatePose(sheet: Buffer, pose: Pose) {
   return imageCall({

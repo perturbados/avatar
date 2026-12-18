@@ -55,7 +55,6 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
       ["pending", "paid", "processing"].includes(order.status) ||
       order.custom_poses.some((p) => p.status === "processing") ||
       order.results?.sheet_cutout_state === "processing" ||
-      order.model?.status === "processing" ||
       order.animation_purchases.some((p) => p.status === "paid" || p.status === "processing"));
   const pending = order?.status === "pending";
 
@@ -106,7 +105,8 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
   const showProgress = order.kind === "character" && (order.status === "paid" || order.status === "processing");
   const isCredits = order.kind === "credits";
   const isAnimations = order.kind === "animations";
-  const isPurchase = isCredits || isAnimations;
+  const isModel = order.kind === "model";
+  const isPurchase = isCredits || isAnimations || isModel;
   const animNames = order.animations.map((a) => ANIMATION_LABEL[a as Animation] ?? a).join(" e ");
 
   return (
@@ -116,13 +116,15 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
           <p className="font-mono text-xs text-muted-foreground">Pedido {order.id.slice(0, 8)}</p>
           {isPurchase && order.parent_id && (
             <Link href={`/pedido/${order.parent_id}`} className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-              <ArrowLeft className="size-4" /> Voltar ao personagem
+              <ArrowLeft className="size-4" /> {isAnimations ? "Voltar ao personagem 3D" : "Voltar ao personagem"}
             </Link>
           )}
           {isCredits ? (
             <h1 className="font-heading text-lg">+{order.credits_qty} imagens</h1>
           ) : isAnimations ? (
             <h1 className="font-heading text-lg">Animações 3D: {animNames}</h1>
+          ) : isModel ? (
+            <h1 className="font-heading text-lg">{order.name ? `${order.name} em 3D` : "Personagem 3D"}</h1>
           ) : (
             <OrderName
               orderId={order.id}
@@ -146,6 +148,8 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
           {STATUS_BADGE[order.status]}
         </Badge>
       </header>
+
+      {isModel && order.status !== "failed" && order.status !== "refunded" && <ModelPanel order={order} onChange={load} />}
 
       {order.status === "pending" && (
         <PaymentPanel
@@ -190,12 +194,12 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
           <AlertDescription className="space-y-3">
             <p>
               {order.status === "completed"
-                ? `${animNames}: já estão no modelo 3D do personagem, com vídeo e GLB para baixar.`
-                : "Leva cerca de 1 minuto. Elas aparecem no modelo 3D, na página do personagem."}
+                ? `${animNames}: já estão no personagem 3D, com vídeo e GLB para baixar.`
+                : "Leva cerca de 1 minuto. Elas aparecem na página do personagem 3D."}
             </p>
             {order.parent_id && (
               <Button nativeButton={false} render={<Link href={`/pedido/${order.parent_id}`} />}>
-                Ver no personagem
+                Ver no personagem 3D
               </Button>
             )}
           </AlertDescription>
@@ -216,10 +220,18 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
       {(order.status === "failed" || (order.status === "refunded" && !!order.failure_reason)) && (
         <Alert variant="destructive">
           <AlertTriangle />
-          <AlertTitle>{isAnimations ? "Não conseguimos gerar as animações" : "Não conseguimos gerar seu personagem"}</AlertTitle>
+          <AlertTitle>
+            {isAnimations
+              ? "Não conseguimos gerar as animações"
+              : isModel
+                ? "Não conseguimos fazer o personagem 3D"
+                : "Não conseguimos gerar seu personagem"}
+          </AlertTitle>
           <AlertDescription>
             {order.failure_reason === "moderation"
-              ? "A foto não passou no nosso filtro de conteúdo."
+              ? isModel
+                ? "A imagem não passou no nosso filtro de conteúdo."
+                : "A foto não passou no nosso filtro de conteúdo."
               : "Tivemos um problema técnico mesmo depois de tentar de novo."}{" "}
             {order.status === "refunded"
               ? "O valor foi estornado automaticamente."
@@ -232,7 +244,6 @@ export function OrderView({ id, provider, mpPublicKey }: { id: string; provider:
 
       {order.results && <ResultsPanel order={order} onChange={load} />}
 
-      {order.results && <ModelPanel order={order} onChange={load} />}
 
       <RefundPanel order={order} onChange={load} />
 

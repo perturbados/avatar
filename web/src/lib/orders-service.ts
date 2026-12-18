@@ -14,6 +14,7 @@ import {
   ANIMATIONS_PER_PACK,
   ANIMATION_PACK_PRICE_CENTS,
   EXTRA_ANIMATIONS,
+  MODEL_PRICE_CENTS,
   type Animation,
   type Aspect,
   type Look,
@@ -37,9 +38,9 @@ import {
 } from "@/lib/pipeline";
 import { isOutfitText, isTextFlagged } from "@/lib/generator";
 import {
-  MODEL_AUTO_TRIES,
   freeAnimations,
   model3dEnabled,
+  parseSource,
   startAnimationsJob,
   startModelJob,
 } from "@/lib/model3d";
@@ -310,51 +311,10 @@ export async function createCreditsOrder(user: SessionUser, parent: Order) {
   return { id, free };
 }
 
-// ---------------- modelo 3D e animações ----------------
+// ---------------- personagem 3D e animações extras ----------------
 
-const modelHooks = {
-  async failed(orderId: string, error: string) {
-    await alertOps(`Modelo 3D do pedido ${orderId} falhou (sem mais tentativas automáticas): ${error.slice(0, 300)}`);
-  },
-};
-
-/**
- * Modelo 3D do personagem pedido pelo dono: personagens de antes do 3D ou que falharam. Se a ficha ainda não
- * tem o PNG do personagem em T-pose (personagens antigos), ele é gerado antes.
- */
-export async function requestModel(order: Order, user: SessionUser) {
-  if (order.kind !== "character" || order.user_id !== user.id)
-    throw new ForbiddenError("Só o dono do personagem pode fazer isso.");
-  if (order.status === "refunded") throw new UserError("Este pedido foi reembolsado.");
-  if (!model3dEnabled()) throw new UserError("O modelo 3D está indisponível no momento.");
-  const attempt = order.result_attempt;
-  if (!attempt || !order.outputs?.sheet) throw new UserError("O personagem ainda não ficou pronto.");
-  if (order.status === "processing") throw new UserError("Espere a nova geração do personagem terminar.");
-  if (order.model_attempt === attempt && order.model_status === "ready") return "ready" as const;
-  if (order.model_attempt === attempt && order.model_status === "processing") return "processing" as const;
-  if (!hasSheetPng(order, attempt)) {
-    if (sheetCutoutState(order.id, attempt) !== "processing") {
-      startSheetCutout(order.id, attempt, async () => {
-        await repo.setSheetCutoutAttempt(order.id, attempt);
-        await startModelJob(order.id, attempt, modelHooks);
-      });
-    }
-    return "processing" as const;
-  }
-  await startModelJob(order.id, attempt, modelHooks);
-  return "processing" as const;
-}
-
-/** Compra de animações extras (geradas no Tripo sob medida). O dono gera sem pagar, com o limite diário. */
-export async function createAnimationsOrder(user: SessionUser, parent: Order, chosen: unknown) {
-  if (parent.kind !== "character" || parent.user_id !== user.id)
-    throw new ForbiddenError("Só o dono do personagem pode comprar animações.");
-  if (parent.status === "refunded") throw new UserError("Este pedido foi reembolsado.");
-  if (!parent.result_attempt || parent.model_attempt !== parent.result_attempt || parent.model_status !== "ready")
-    throw new UserError("Espere o modelo 3D do personagem ficar pronto.");
-  const list = Array.isArray(chosen) ? [...new Set(chosen.map(String))] : [];
-  if (list.length !== ANIMATIONS_PER_PACK || !list.every((a) => (EXTRA_ANIMATIONS as string[]).includes(a)))
-    throw new UserError(`Escolha ${ANIMATIONS_PER_PACK} animações diferentes da lista.`);
+/** Cobrança de uma compra ligada a um pedido (personagem 3D, animações): o dono gera sem pagar, com o limite diário. */
+async function chargeChild(user: SessionUser) {
   const free = isOwner(user) && (await confirmAdminRealtime(user.id));
   if (free) {
     const since = new Date(Date.now() - 86_400_000).toISOString();
@@ -364,11 +324,71 @@ export async function createAnimationsOrder(user: SessionUser, parent: Order, ch
   } else {
     await checkPendingLimit(user);
   }
+  return free;
+}
+
+/**
+ * "Transformar em 3D": compra o personagem 3D feito a partir de uma imagem do personagem (`source` = "sheet" para
+ * a ficha atual, ou o id de uma imagem criada). Se essa imagem já tem um personagem 3D (ou uma compra em aberto),
+ * devolve o mesmo pedido em vez de cobrar de novo.
+ */
+export async function createModelOrder(user: SessionUser, parent: Order, rawSource: unknown) {
+  if (parent.kind !== "character" || parent.user_id !== user.id)
+    throw new ForbiddenError("Só o dono do personagem pode fazer isso.");
+  if (parent.status === "refunded") throw new UserError("Este pedido foi reembolsado.");
+  if (!model3dEnabled()) throw new UserError("O personagem 3D está indisponível no momento.");
+  if (!parent.result_attempt || !parent.outputs?.sheet) throw new UserError("O personagem ainda não ficou pronto.");
+  let source: string;
+  if (rawSource === "sheet") source = `sheet:${parent.result_attempt}`;
+  else {
+    const pose = typeof rawSource === "string" ? await repo.getPoseRequest(rawSource).catch(() => null) : null;
+    if (!pose || pose.order_id !== parent.id || pose.status !== "completed")
+      throw new UserError("Escolha uma imagem pronta deste personagem.");
+    source = `pose:${pose.id}`;
+  }
+  const existing = (await repo.listChildren(parent.id, "model")).find(
+    (m) => m.model_source === source && m.status !== "refunded" && m.status !== "failed",
+  );
+  if (existing) return { id: existing.id, free: false, existing: true };
+
+  const free = await chargeChild(user);
+  const id = crypto.randomUUID();
+  await repo.createOrder({
+    id,
+    kind: "model",
+    parent_id: parent.id,
+    user_id: user.id,
+    email: user.email,
+    name: parent.name ?? null,
+    granted_by: free ? user.id : null,
+    package: "model",
+    poses: [],
+    model_source: source,
+    amount_cents: free ? 0 : MODEL_PRICE_CENTS,
+    payment_provider: free ? "admin_grant" : payments().name,
+  });
+  if (free) {
+    await repo.markPaid(id, `grant_${id}`);
+    await alertOps(`Dono ${user.email} (${user.id}) gerou um personagem 3D sem pagamento (pedido ${parent.id}).`);
+    await dispatchJob("model", id);
+  }
+  return { id, free, existing: false };
+}
+
+/** Compra de animações extras de um personagem 3D pronto (geradas no Tripo sob medida). */
+export async function createAnimationsOrder(user: SessionUser, model: Order, chosen: unknown) {
+  if (model.kind !== "model" || model.user_id !== user.id)
+    throw new ForbiddenError("Só o dono do personagem pode comprar animações.");
+  if (model.status !== "completed") throw new UserError("Espere o personagem 3D ficar pronto.");
+  const list = Array.isArray(chosen) ? [...new Set(chosen.map(String))] : [];
+  if (list.length !== ANIMATIONS_PER_PACK || !list.every((a) => (EXTRA_ANIMATIONS as string[]).includes(a)))
+    throw new UserError(`Escolha ${ANIMATIONS_PER_PACK} animações diferentes da lista.`);
+  const free = await chargeChild(user);
   const id = crypto.randomUUID();
   await repo.createOrder({
     id,
     kind: "animations",
-    parent_id: parent.id,
+    parent_id: model.id,
     user_id: user.id,
     email: user.email,
     granted_by: free ? user.id : null,
@@ -380,34 +400,38 @@ export async function createAnimationsOrder(user: SessionUser, parent: Order, ch
   });
   if (free) {
     await repo.markPaid(id, `grant_${id}`);
-    await alertOps(`Dono ${user.email} (${user.id}) liberou animações (${list.join(", ")}) sem pagamento no pedido ${parent.id}.`);
-    await dispatchAnimations(id);
+    await alertOps(`Dono ${user.email} (${user.id}) liberou animações (${list.join(", ")}) sem pagamento (personagem 3D ${model.id}).`);
+    await dispatchJob("animations", id);
   }
   return { id, free };
 }
 
-/** Tentativas automáticas de uma compra de animações antes de estornar. */
-const ANIMATION_TRIES = 2;
+/** Tentativas automáticas antes de estornar. */
+const JOB_TRIES = 2;
+const JOB_NAME = { model: "Personagem 3D", animations: "Animações" } as const;
 
-/** Reserva e inicia a geração das animações de uma compra paga. */
-async function dispatchAnimations(id: string) {
-  if (!(await repo.beginAnimations(id, `anim-${WORKER_ID}-${id}`))) return;
+/** Reserva e inicia a geração de uma compra paga (personagem 3D ou animações). */
+async function dispatchJob(kind: "model" | "animations", id: string) {
+  if (!(await repo.beginJob(kind, id, `${kind}-${WORKER_ID}-${id}`))) return;
   const order = (await repo.getOrder(id))!;
-  startAnimationsJob(order, {
-    async completed() {
-      if (await repo.completeAnimations(id)) console.info(`[3d] animações da compra ${id} prontas`);
+  const start = kind === "model" ? startModelJob : startAnimationsJob;
+  start(order, {
+    stage: (message) => repo.setJobStage(id, message),
+    async completed(rigTask) {
+      if (await repo.completeJob(kind, id, rigTask)) console.info(`[3d] ${JOB_NAME[kind]} ${id} pronto`);
     },
     async failed(error) {
-      if (await repo.failAnimations(id, error)) await handleAnimationsFailure((await repo.getOrder(id))!);
+      const reason = error.includes("moderation") || error.includes("safety system") ? "moderation" : "internal";
+      if (await repo.failJob(kind, id, reason, error)) await handleJobFailure(kind, (await repo.getOrder(id))!);
     },
   });
 }
 
-/** Falhou: tenta mais uma vez; falhou de novo, estorna e avisa. */
-async function handleAnimationsFailure(order: Order) {
-  if (order.attempt < ANIMATION_TRIES && (await repo.retryAnimations(order.id))) {
-    await alertOps(`Animações da compra ${order.id} falharam; tentando de novo. Erro: ${order.error_log?.slice(0, 300)}`);
-    await dispatchAnimations(order.id);
+/** Falhou: tenta mais uma vez (menos se foi barrado pelo filtro); falhou de novo, estorna e avisa. */
+async function handleJobFailure(kind: "model" | "animations", order: Order) {
+  if (order.failure_reason !== "moderation" && order.attempt < JOB_TRIES && (await repo.retryJob(kind, order.id))) {
+    await alertOps(`${JOB_NAME[kind]} ${order.id} falhou; tentando de novo. Erro: ${order.error_log?.slice(0, 300)}`);
+    await dispatchJob(kind, order.id);
     return;
   }
   let refunded = false;
@@ -417,11 +441,11 @@ async function handleAnimationsFailure(order: Order) {
       await repo.markRefunded(order.id);
       refunded = true;
     } catch (err) {
-      console.error(`[compra ${order.id}] falha no estorno`, err);
+      console.error(`[${kind} ${order.id}] falha no estorno`, err);
     }
   }
   await alertOps(
-    `Animações da compra ${order.id} FALHARAM. ${refunded ? "Estornado." : "SEM estorno automático: verificar."} Erro: ${order.error_log?.slice(0, 300)}`,
+    `${JOB_NAME[kind]} ${order.id} FALHOU. ${refunded ? "Estornado." : "SEM estorno automático: verificar."} Erro: ${order.error_log?.slice(0, 300)}`,
   );
 }
 
@@ -479,8 +503,8 @@ export async function onPaymentApproved(orderId: string, paymentId: string) {
     await repo.completeCreditsOrder(orderId);
     return { dispatched: false };
   }
-  if (order?.kind === "animations") {
-    await dispatchAnimations(orderId);
+  if (order?.kind === "model" || order?.kind === "animations") {
+    await dispatchJob(order.kind, orderId);
     return { dispatched: true };
   }
   await dispatch(orderId, ["paid"]);
@@ -502,8 +526,6 @@ function characterHooks(orderId: string, attempt: number): JobHooks {
     async completed(outputs, timings) {
       if (await repo.markCompleted(orderId, attempt, outputs)) {
         console.info(`[pedido ${orderId}] concluído`, timings);
-        // o modelo 3D sai do PNG do personagem em T-pose, em segundo plano (as imagens já estão liberadas)
-        if (outputs.sheetCutout) await startModelJob(orderId, attempt, modelHooks).catch((err) => console.error(`[3d] ${orderId}`, err));
         const order = await repo.getOrder(orderId);
         // nova geração grátis não manda e-mail de novo
         if (order && order.regen_used === 0) await emailOrderCompleted(order);
@@ -845,16 +867,23 @@ export type PublicOrder = {
   }[];
   credits_balance: number;
   /**
-   * Modelo 3D (só personagem): `status` null = ainda não foi pedido (personagens de antes do 3D).
-   * `glb`: o modelo com esqueleto, como saiu do Tripo; `animated`: o mesmo com as animações grátis.
+   * Personagem: os personagens 3D já comprados, por imagem de origem ("sheet" = a ficha, ou o id da imagem).
+   * `model_price_cents` null = 3D indisponível.
+   */
+  models3d: { id: string; source: string; status: Order["status"] }[];
+  model_price_cents: number | null;
+  /**
+   * Personagem 3D (pedido kind 'model'): a imagem de origem, a T-pose usada e, pronto, os GLBs
+   * (`glb`: com esqueleto, como saiu do Tripo; `animated`: o mesmo com as animações grátis).
    */
   model: {
-    status: "processing" | "ready" | "failed" | null;
+    source_image: ImageLink | null;
+    tpose: ImageLink | null;
     glb: ImageLink | null;
     animated: ImageLink | null;
     free_animations: string[];
   } | null;
-  /** Compras de animações extras deste personagem (só para o dono). */
+  /** Personagem 3D: compras de animações extras (só para o dono). */
   animation_purchases: {
     id: string;
     status: Order["status"];
@@ -971,27 +1000,43 @@ export async function toPublic(
       order.status === "refunded" ? 0 : await repo.creditBalance(order.id);
   }
 
-  // GLB: o visualizador lê pelo próprio site (WebGL); o download vai direto para o armazenamento
+  // personagem: os personagens 3D comprados (para o botão de cada imagem virar "Ver em 3D")
+  let models3d: PublicOrder["models3d"] = [];
+  if (order.kind === "character" && opts.details && viewer?.id === order.user_id) {
+    models3d = (await repo.listChildren(order.id, "model"))
+      .filter((m) => m.status !== "refunded" && m.status !== "failed")
+      .map((m) => {
+        const src = parseSource(m.model_source);
+        return { id: m.id, source: src?.type === "pose" ? src.id : "sheet", status: m.status };
+      });
+  }
+
+  // personagem 3D: o visualizador lê os GLBs pelo próprio site (WebGL); o download vai direto para o armazenamento
   const glbLink = async (k: string, key: string, downloadName: string): Promise<ImageLink> => ({
     url: `/api/orders/${order.id}/model/file?k=${encodeURIComponent(k)}`,
     download_url: await st.presignGet(key, ttl, { downloadName }),
   });
   let model: PublicOrder["model"] = null;
   let purchases: PublicOrder["animation_purchases"] = [];
-  if (results && model3dEnabled()) {
-    const ready = order.model_attempt === shown && order.model_status === "ready";
-    const cutoutBusy = !hasSheetPng(order, shown) && sheetCutoutState(order.id, shown) === "processing";
+  if (order.kind === "model" && order.parent_id && order.status !== "refunded") {
+    const src = parseSource(order.model_source);
+    const ready = order.status === "completed";
+    const base = fileBase(order);
+    const tposeKey = keys.tpose(order.id);
     model = {
-      status: order.model_attempt === shown ? order.model_status : cutoutBusy ? "processing" : null,
-      glb: ready ? await glbLink("model", keys.model(order.id, shown), `${fileBase(order)}-3d.glb`) : null,
-      animated: ready
-        ? await glbLink("animated", keys.modelAnimated(order.id, shown), `${fileBase(order)}-3d-animado.glb`)
-        : null,
+      source_image: !src
+        ? null
+        : src.type === "sheet"
+          ? await link(keys.sheet(order.parent_id, src.attempt), "personagem.png")
+          : await link(keys.custom(order.parent_id, src.id), "imagem.png"),
+      tpose: ready || (await st.get(tposeKey)) ? await link(tposeKey, `${base}-tpose.png`) : null,
+      glb: ready ? await glbLink("model", keys.model(order.id), `${base}-3d.glb`) : null,
+      animated: ready ? await glbLink("animated", keys.modelAnimated(order.id), `${base}-3d-animado.glb`) : null,
       free_animations: freeAnimations(),
     };
-    if (opts.details && viewer?.id === order.user_id) {
+    if (ready && opts.details && viewer?.id === order.user_id) {
       purchases = await Promise.all(
-        (await repo.listAnimationOrders(order.id))
+        (await repo.listChildren(order.id, "animations"))
           .filter((a) => a.status !== "pending")
           .map(async (a) => ({
             id: a.id,
@@ -1001,7 +1046,7 @@ export async function toPublic(
                 id,
                 glb:
                   a.status === "completed"
-                    ? await glbLink(`${a.id}:${id}`, keys.animation(order.id, a.id, id), `${fileBase(order)}-${id}.glb`)
+                    ? await glbLink(`${a.id}:${id}`, keys.animation(order.id, a.id, id), `${base}-${id}.glb`)
                     : null,
               })),
             ),
@@ -1066,6 +1111,8 @@ export async function toPublic(
     results,
     custom_poses: custom,
     credits_balance: balance,
+    models3d,
+    model_price_cents: !model3dEnabled() ? null : isOwner(viewer ?? null) ? 0 : MODEL_PRICE_CENTS,
     model,
     animation_purchases: purchases,
     animations: order.animations ?? [],
@@ -1141,15 +1188,15 @@ export async function refundCheck(
         ok: false,
         reason: "Peça antes o reembolso das imagens extras deste personagem.",
       };
-    const anims = (await repo.listAnimationOrders(order.id)).filter((a) =>
+    const models = (await repo.listChildren(order.id, "model")).filter((a) =>
       ["paid", "processing", "completed"].includes(a.status),
     );
-    if (anims.length > 0)
-      return { ok: false, reason: "Você já comprou animações deste personagem." };
+    if (models.length > 0)
+      return { ok: false, reason: "Você já transformou este personagem em 3D." };
     return { ok: true };
   }
-  if (order.kind === "animations")
-    return { ok: false, reason: "As animações já foram geradas." };
+  if (order.kind === "model") return { ok: false, reason: "O personagem 3D já foi gerado." };
+  if (order.kind === "animations") return { ok: false, reason: "As animações já foram geradas." };
   if (!order.parent_id) return { ok: false, reason: "Pedido inválido." };
   if ((await repo.creditBalance(order.parent_id)) < order.credits_qty) {
     return { ok: false, reason: "Você já gerou imagens desta compra." };
@@ -1204,8 +1251,8 @@ export async function sweep() {
       await repo.completeCreditsOrder(o.id);
       continue;
     }
-    if (o.kind === "animations") {
-      await dispatchAnimations(o.id);
+    if (o.kind === "model" || o.kind === "animations") {
+      await dispatchJob(o.kind, o.id);
       continue;
     }
     console.info(`[varredura] reiniciando pedido ${o.id}`);
@@ -1221,22 +1268,12 @@ export async function sweep() {
     const why = orphan
       ? "o servidor reiniciou durante a geração"
       : "sem resposta da geração (timeout)";
-    if (o.kind === "animations") {
-      if (await repo.failAnimations(o.id, why)) await handleAnimationsFailure((await repo.getOrder(o.id))!);
+    if (o.kind === "model" || o.kind === "animations") {
+      if (await repo.failJob(o.kind, o.id, "internal", why)) await handleJobFailure(o.kind, (await repo.getOrder(o.id))!);
       continue;
     }
     if (await repo.markFailed(o.id, o.attempt, "internal", why)) {
       await handleFailure((await repo.getOrder(o.id))!);
-    }
-  }
-
-  // modelo 3D interrompido por um reinício do servidor: recomeça (conta como uma tentativa)
-  for (const o of await repo.listModelJobs()) {
-    if (o.model_worker === WORKER_ID || !o.model_attempt) continue;
-    if (!(await repo.failModel(o.id, o.model_attempt, "o servidor reiniciou durante o modelo 3D"))) continue;
-    if (o.model_attempt === o.result_attempt && o.model_tries < MODEL_AUTO_TRIES) {
-      console.info(`[varredura] recomeçando o modelo 3D do pedido ${o.id}`);
-      await startModelJob(o.id, o.model_attempt, modelHooks);
     }
   }
 

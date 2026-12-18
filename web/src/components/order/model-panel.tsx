@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Box, Clapperboard, Download, Loader2, RotateCcw, ShoppingCart, Sparkles } from "lucide-react";
+import { Box, Clapperboard, Download, Loader2, ShoppingCart, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,68 +45,79 @@ const FOV = 30;
 
 type Entry = { key: string; id: string; src: string; anim?: string; download: ImageLink | null; extra: boolean };
 
+/** Página do personagem 3D: o que está sendo feito (antes de ficar pronto) ou o 3D pronto. */
 export function ModelPanel({ order, onChange }: { order: PublicOrder; onChange: () => Promise<unknown> }) {
   const model = order.model;
   if (!model) return null;
+  if (order.status === "completed" && model.glb && model.animated) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Box className="size-5 text-accent" /> Seu personagem em 3D
+          </CardTitle>
+          <CardDescription>
+            Escolha uma animação para ver. Você pode baixar o vídeo dela ou o boneco 3D (arquivo GLB).
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ReadyModel order={order} onChange={onChange} />
+        </CardContent>
+      </Card>
+    );
+  }
+  const working = order.status === "paid" || order.status === "processing";
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Box className="size-5 text-accent" /> Seu personagem em 3D
+          <Box className="size-5 text-accent" /> Transformar em 3D
         </CardTitle>
         <CardDescription>
-          Low poly com esqueleto, no estilo PS2. Escolha uma animação para ver, baixar o modelo 3D (GLB) ou o vídeo.
+          A partir desta imagem, a gente faz o seu personagem em 3D, com a mesma roupa, pronto para animar.
         </CardDescription>
       </CardHeader>
-      <CardContent>
-        {model.status === "ready" && model.animated && model.glb ? (
-          <ReadyModel order={order} onChange={onChange} />
-        ) : (
-          <ModelState order={order} onChange={onChange} />
-        )}
+      <CardContent className="grid gap-6 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+        <div className="flex gap-2">
+          {model.source_image && <Thumb src={model.source_image.url} label="Imagem escolhida" />}
+          {model.tpose && <Thumb src={model.tpose.url} label="T-pose" />}
+        </div>
+        <div className="space-y-4 text-sm">
+          <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+            <li>Boneco 3D low poly no estilo PS2, com esqueleto (abre no Blender, Unity, Unreal, Godot).</li>
+            <li>{model.free_animations.length} animações prontas: parado, comemorando, aplaudindo, rindo e outras.</li>
+            <li>Vídeo de cada animação para baixar e postar.</li>
+            <li>Fica pronto uns 3 minutos depois do pagamento.</li>
+          </ul>
+          {order.status === "pending" && (
+            <p className="text-xs text-muted-foreground">
+              Como é feito na hora, logo depois do pagamento, não tem reembolso por desistência. Se der errado do nosso
+              lado, o valor volta automaticamente (veja os{" "}
+              <a href="/termos" target="_blank" className="underline">
+                Termos de uso
+              </a>
+              ).
+            </p>
+          )}
+          {working && (
+            <p className="flex items-center gap-2 font-medium">
+              <Loader2 className="size-4 animate-spin text-primary" />
+              {order.stage_message ?? "Pagamento confirmado. Começando…"}
+            </p>
+          )}
+        </div>
       </CardContent>
     </Card>
   );
 }
 
-/** Modelo ainda não pedido (personagens antigos), gerando, ou que falhou. */
-function ModelState({ order, onChange }: { order: PublicOrder; onChange: () => Promise<unknown> }) {
-  const [asking, setAsking] = useState(false);
-  const status = order.model!.status;
-  const working = asking || status === "processing";
-
-  async function ask() {
-    setAsking(true);
-    const res = await fetch(`/api/orders/${order.id}/model`, { method: "POST" });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) toast.error(data.error ?? "Não foi possível gerar o modelo 3D.");
-    await onChange();
-    setAsking(false);
-  }
-
-  if (working) {
-    return (
-      <div className="flex items-center gap-3 rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
-        <Loader2 className="size-5 animate-spin text-primary" />
-        Modelando o personagem em 3D… leva uns 2 minutos. Pode sair da página: ele fica salvo aqui.
-      </div>
-    );
-  }
-  if (!order.is_owner) {
-    return <p className="text-sm text-muted-foreground">O modelo 3D deste personagem ainda não foi gerado.</p>;
-  }
+function Thumb({ src, label }: { src: string; label: string }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-      <span>
-        {status === "failed"
-          ? "Não conseguimos fazer o modelo 3D desta vez."
-          : "Este personagem ainda não tem o modelo 3D."}
-      </span>
-      <Button onClick={ask} disabled={order.status === "processing"}>
-        {status === "failed" ? <RotateCcw data-icon="inline-start" /> : <Box data-icon="inline-start" />}
-        {status === "failed" ? "Tentar de novo" : "Gerar modelo 3D"}
-      </Button>
-    </div>
+    <figure className="w-1/2 space-y-1">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={label} className="aspect-[2/3] w-full rounded-lg border bg-muted/30 object-contain" />
+      <figcaption className="text-center text-xs text-muted-foreground">{label}</figcaption>
+    </figure>
   );
 }
 

@@ -8,20 +8,20 @@ const NAME = /^[a-z0-9_-]{1,40}$/;
 
 /**
  * GLB do modelo 3D servido pelo próprio site, para o visualizador e a gravação do vídeo (o WebGL só lê arquivos
- * do mesmo endereço ou com CORS). ?k=model | animated | <compra>:<animação>. Só o dono do pedido (ou admin).
+ * do mesmo endereço ou com CORS). Pedido = personagem 3D; ?k=model | animated | <compra>:<animação>.
+ * Só o dono do pedido (ou admin).
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/orders/[id]/model/file">) {
   const user = await requireUser();
   if (user instanceof Response) return user;
   const { id } = await ctx.params;
   const order = UUID.test(id) ? await getOrder(id).catch(() => null) : null;
-  if (!order || order.kind !== "character" || !canView(order, user)) return error(404, "Pedido não encontrado.");
-  const attempt = order.model_attempt;
-  if (!attempt || order.model_status !== "ready") return error(404, "Modelo 3D não encontrado.");
+  if (!order || order.kind !== "model" || !canView(order, user)) return error(404, "Pedido não encontrado.");
+  if (order.status !== "completed") return error(404, "Personagem 3D ainda não está pronto.");
   const k = new URL(req.url).searchParams.get("k") ?? "";
   let key: string;
-  if (k === "model") key = keys.model(order.id, attempt);
-  else if (k === "animated") key = keys.modelAnimated(order.id, attempt);
+  if (k === "model") key = keys.model(order.id);
+  else if (k === "animated") key = keys.modelAnimated(order.id);
   else {
     const [purchase, anim] = k.split(":");
     if (!UUID.test(purchase ?? "") || !NAME.test(anim ?? "")) return error(400, "Arquivo inválido.");

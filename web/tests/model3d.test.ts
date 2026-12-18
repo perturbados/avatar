@@ -133,37 +133,33 @@ describe("GLB de exemplo do modo simulado", async () => {
   });
 });
 
-describe("pedidos: modelo 3D e compra de animações no banco", async () => {
+describe("pedidos: personagem 3D e animações no banco", async () => {
   const repo = await import("@/lib/db/orders");
   const base = { user_id: "u1", email: "a@b.c", poses: [], amount_cents: 500, payment_provider: "mock" };
+  const CHAR = "00000000-0000-4000-8000-000000000001";
+  const MODEL = "00000000-0000-4000-8000-000000000002";
+  const ANIM = "00000000-0000-4000-8000-000000000003";
 
-  it("aceita pedido de animações (regra do banco) e guarda as escolhidas", async () => {
-    await repo.createOrder({ ...base, id: "00000000-0000-4000-8000-000000000001", kind: "character", package: "basic" });
-    await repo.createOrder({
-      ...base,
-      id: "00000000-0000-4000-8000-000000000002",
-      kind: "animations",
-      package: "animations",
-      parent_id: "00000000-0000-4000-8000-000000000001",
-      animations: ["dance_01", "sit"],
-    });
-    const o = await repo.getOrder("00000000-0000-4000-8000-000000000002");
-    expect(o?.animations).toEqual(["dance_01", "sit"]);
-    expect((await repo.listAnimationOrders("00000000-0000-4000-8000-000000000001")).length).toBe(1);
+  it("aceita os pedidos de personagem 3D e de animações (regras do banco)", async () => {
+    await repo.createOrder({ ...base, id: CHAR, kind: "character", package: "basic" });
+    await repo.createOrder({ ...base, id: MODEL, kind: "model", package: "model", parent_id: CHAR, model_source: "sheet:1" });
+    await repo.createOrder({ ...base, id: ANIM, kind: "animations", package: "animations", parent_id: MODEL, animations: ["dance_01", "sit"] });
+    expect((await repo.getOrder(MODEL))?.model_source).toBe("sheet:1");
+    expect((await repo.getOrder(ANIM))?.animations).toEqual(["dance_01", "sit"]);
+    expect((await repo.listChildren(CHAR, "model")).map((o) => o.id)).toEqual([MODEL]);
+    expect((await repo.listChildren(MODEL, "animations")).map((o) => o.id)).toEqual([ANIM]);
   });
 
-  it("modelo: um processo por vez, conta as tentativas por versão da ficha", async () => {
-    const id = "00000000-0000-4000-8000-000000000001";
-    expect(await repo.beginModel(id, 1, "w1")).toBe(true);
-    expect(await repo.beginModel(id, 1, "w1")).toBe(false); // já gerando neste processo
-    expect(await repo.failModel(id, 1, "erro")).toBe(true);
-    expect(await repo.beginModel(id, 1, "w1")).toBe(true);
-    expect((await repo.getOrder(id))?.model_tries).toBe(2);
-    expect(await repo.finishModel(id, 1, "task-1")).toBe(true);
-    const o = await repo.getOrder(id);
-    expect([o?.model_status, o?.model_task, !!o?.model_ready_at]).toEqual(["ready", "task-1", true]);
-    // ficha nova: começa a contar de novo
-    expect(await repo.beginModel(id, 2, "w1")).toBe(true);
-    expect((await repo.getOrder(id))?.model_tries).toBe(1);
+  it("geração: só começa depois de pago, um processo por vez, e guarda a tarefa do esqueleto", async () => {
+    expect(await repo.beginJob("model", MODEL, "c1")).toBe(false); // ainda não pago
+    await repo.markPaid(MODEL, "pay-1");
+    expect(await repo.beginJob("model", MODEL, "c1")).toBe(true);
+    expect(await repo.beginJob("model", MODEL, "c2")).toBe(false); // já gerando
+    expect(await repo.failJob("model", MODEL, "internal", "erro")).toBe(true);
+    expect(await repo.retryJob("model", MODEL)).toBe(true);
+    expect(await repo.beginJob("model", MODEL, "c3")).toBe(true);
+    expect(await repo.completeJob("model", MODEL, "task-1")).toBe(true);
+    const o = await repo.getOrder(MODEL);
+    expect([o?.status, o?.attempt, o?.model_task, !!o?.model_ready_at]).toEqual(["completed", 2, "task-1", true]);
   });
 });

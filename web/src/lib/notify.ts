@@ -51,13 +51,15 @@ export async function notifyMoney(event: MoneyEvent, order: Order) {
   const what =
     order.kind === "credits"
       ? `+${order.credits_qty} imagens`
-      : order.kind === "animations"
-        ? `${order.animations?.length ?? 2} animações 3D`
+      : order.kind === "model"
+        ? "Personagem 3D"
+        : order.kind === "animations"
+          ? `${order.animations?.length ?? 2} animações 3D`
         : "Personagem + 3 imagens";
   const [user, domain] = order.email.split("@");
   const who = `${user.slice(0, 2)}***@${domain ?? ""}`;
   const appUrl = env().APP_URL.replace(/\/$/, "");
-  const link = `${appUrl}/pedido/${order.kind !== "character" && order.parent_id ? order.parent_id : order.id}`;
+  const link = `${appUrl}/pedido/${(order.kind === "credits" || order.kind === "animations") && order.parent_id ? order.parent_id : order.id}`;
   try {
     const res = await fetch(url, {
       method: "POST",

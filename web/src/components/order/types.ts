@@ -27,7 +27,7 @@ export type PublicOrder = {
   kind: OrderKind;
   parent_id: string | null;
   status: OrderStatus;
-  package: PackageId | "credits" | "animations";
+  package: PackageId | "credits" | "model" | "animations";
   outfit: Outfit | null;
   poses: Pose[];
   credits_qty: number;
@@ -58,9 +58,14 @@ export type PublicOrder = {
   } | null;
   custom_poses: CustomPose[];
   credits_balance: number;
-  /** Modelo 3D (null: indisponível). `status` null = ainda não pedido (personagens de antes do 3D). */
+  /** Personagem: os personagens 3D já comprados, por imagem ("sheet" = a ficha, ou o id da imagem). */
+  models3d: { id: string; source: string; status: OrderStatus }[];
+  /** Preço do "Transformar em 3D" (null: 3D indisponível). */
+  model_price_cents: number | null;
+  /** Personagem 3D: a imagem de origem, a T-pose usada e os GLBs quando pronto. */
   model: {
-    status: "processing" | "ready" | "failed" | null;
+    source_image: ImageLink | null;
+    tpose: ImageLink | null;
     /** Com esqueleto, como saiu do Tripo. */
     glb: ImageLink | null;
     /** O mesmo com as animações grátis (cada uma com o seu nome). */
