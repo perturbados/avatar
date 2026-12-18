@@ -588,6 +588,46 @@ export function generateTposeFromImage(sheet: Buffer, image: Buffer) {
   });
 }
 
+/** Como descrever cada vista do boneco para a OpenAI (as câmeras de paint3d.ts). */
+const VIEW_TEXT: Record<string, string> = {
+  front: "the front",
+  back: "the back (behind the character)",
+  side_a: "the side (profile, character facing right in the image)",
+  side_b: "the side (profile, character facing left in the image)",
+};
+
+/**
+ * Personagem 3D: pinta o desenho do modelo 3D sem textura (cinza, visto de um lado) como o personagem da T-pose,
+ * sem sair do contorno: a pintura volta para a textura do modelo pela mesma câmera. As outras vistas recebem
+ * também a frente já pintada, para as cores combinarem.
+ */
+export function paintModelView(clay: Buffer, tpose: Buffer, view: string, paintedFront?: Buffer) {
+  const side = VIEW_TEXT[view] ?? view;
+  const images = [
+    { data: clay, mime: "image/png", name: "modelo.png" },
+    { data: tpose, mime: "image/png", name: "personagem.png" },
+    ...(paintedFront ? [{ data: paintedFront, mime: "image/png", name: "frente.png" }] : []),
+  ];
+  const refs = paintedFront
+    ? "Image 2 is the character (front view, T-pose). Image 3 is the FRONT of this same 3D model already painted: " +
+      "match its colors, fabrics and hair exactly. Invent only what images 2 and 3 cannot show (for example the " +
+      "back of the head and of the clothes), keeping it simple and consistent."
+    : "Image 2 is the character it must become.";
+  return imageCall({
+    images,
+    prompt:
+      `Image 1 is an orthographic render of an untextured grey 3D model, seen from ${side}. ${refs} ` +
+      `Paint image 1 so it looks exactly like this character seen from ${side} (same face, hair, glasses, skin ` +
+      "tone, clothes, colors, accessories and shoes), as a PS2-era game character texture. STRICT RULES: keep the " +
+      "EXACT silhouette, size, position, pose and proportions of image 1, pixel for pixel. Do not move, resize, " +
+      "crop or re-pose anything. Every detail must sit on the matching part of the grey model: eyes, nose and " +
+      "mouth on the head where the grey model has them, clothing edges where the grey clothing ends, shoes on the " +
+      "grey feet. Flat, even lighting with no strong shadows (this becomes a texture). Transparent background, " +
+      "nothing outside the model's silhouette.",
+    transparent: true,
+  });
+}
+
 /** Ficha → pose do pacote (PNG). */
 export function generatePose(sheet: Buffer, pose: Pose) {
   return imageCall({

@@ -4,7 +4,9 @@ import { tidyCutout } from "@/lib/compose";
 import { env } from "@/lib/env";
 import * as repo from "@/lib/db/orders";
 import { applyClips, type AnimLibrary } from "@/lib/anim-library";
-import { generateSheetCutout, generateTposeFromImage } from "@/lib/generator";
+import { generateSheetCutout, generateTposeFromImage, paintModelView } from "@/lib/generator";
+import { alertOps } from "@/lib/notify";
+import { VIEWS, bakeViews, baseColorOf, decodeImage, encodeJpeg, readPaintMesh, renderClay, replaceBaseColor } from "@/lib/paint3d";
 import { renderMockPng } from "@/lib/mock-assets";
 import { renderMockGlb } from "@/lib/mock-glb";
 import { keys, storage } from "@/lib/storage";
@@ -17,8 +19,11 @@ import library from "@/assets/animacoes.json";
  *
  * Personagem 3D: o cliente escolhe uma imagem do personagem (ou a ficha). 1) A OpenAI faz a T-pose do personagem
  * com a roupa daquela imagem (a ficha já é uma T-pose). 2) O Tripo faz o modelo low poly com esqueleto ActorCore
- * (~80 s, US$ 0,65). 3) As animações grátis (biblioteca reaproveitada) entram no GLB, sem custo.
- * Animações extras: geradas no Tripo sob medida a partir da tarefa do esqueleto (US$ 0,10 cada).
+ * (~80 s, US$ 0,65). 3) A OpenAI pinta o modelo de frente, de costas e dos lados, e a pintura vira a textura
+ * (paint3d.ts; 4 imagens, ~2 min): o rosto e a roupa ficam fiéis à imagem, a forma continua a do Tripo.
+ * 4) As animações grátis (biblioteca reaproveitada) entram no GLB, sem custo.
+ * Animações extras: geradas no Tripo sob medida a partir da tarefa do esqueleto (US$ 0,10 cada), com a textura
+ * pintada trocada no GLB (o Tripo usa o mesmo mapeamento em todos os arquivos do personagem).
  */
 
 const lib = library as AnimLibrary;
@@ -102,25 +107,55 @@ export function startModelJob(order: repo.Order, hooks: JobHooks) {
       await st.put(keys.tpose(order.id), tpose, "image/png");
     }
 
-    // 2) o modelo 3D com esqueleto  3) as animações grátis
-    await hooks.stage("Modelando em 3D e montando o esqueleto… (cerca de 2 minutos)");
+    // 2) o modelo 3D com esqueleto (guardado logo: se a pintura falhar, a nova tentativa não paga o Tripo de novo)
     let rigged: Buffer;
     let base: Buffer;
-    let animated: Buffer;
     let rigTask: string;
-    if (mock()) {
+    const saved = order.model_task ? await st.get(keys.modelTripo(order.id)) : null;
+    const savedBase = saved ? await st.get(keys.modelBase(order.id)) : null;
+    if (saved && savedBase && order.model_task) {
+      rigged = saved;
+      base = savedBase;
+      rigTask = order.model_task;
+    } else if (mock()) {
+      await hooks.stage("Modelando em 3D e montando o esqueleto… (cerca de 2 minutos)");
       await mockDelay();
       rigged = base = renderMockGlb();
-      animated = renderMockGlb({ animations: freeAnimations() });
       rigTask = "mock";
     } else {
+      await hooks.stage("Modelando em 3D e montando o esqueleto… (cerca de 2 minutos)");
       const r = await limited(() => tripo.riggedModel(tpose));
       rigged = r.glb;
       base = r.base;
       rigTask = r.rigTask;
-      const ids = freeAnimations();
-      animated = ids.length ? applyClips(rigged, lib, ids) : rigged;
+      await st.put(keys.modelTripo(order.id), rigged, "model/gltf-binary");
+      await st.put(keys.modelBase(order.id), base, "model/gltf-binary");
+      await repo.setModelTask(order.id, rigTask);
     }
+
+    // 3) a pintura de todos os lados (no mock, o bloco de teste não tem textura)
+    if (!mock()) {
+      await hooks.stage("Pintando o personagem em 3D com o rosto e a roupa da imagem… (cerca de 2 minutos)");
+      // na última tentativa, se a pintura falhar, entrega com a textura do Tripo em vez de estornar
+      const texture = await paint(order.id, rigged, tpose, st).catch(async (err) => {
+        if (order.attempt < 2) throw err;
+        await alertOps(`Personagem 3D ${order.id}: a pintura falhou, entregue com a textura do Tripo. Erro: ${String(err).slice(0, 300)}`);
+        return null;
+      });
+      if (texture) {
+        await st.put(keys.modelTexture(order.id), texture, "image/jpeg");
+        rigged = replaceBaseColor(rigged, texture);
+        base = replaceBaseColor(base, texture);
+      }
+    }
+
+    // 4) as animações grátis
+    const ids = freeAnimations();
+    const animated = mock()
+      ? renderMockGlb({ animations: ids })
+      : ids.length
+        ? applyClips(rigged, lib, ids)
+        : rigged;
     await st.put(keys.model(order.id), rigged, "model/gltf-binary");
     await st.put(keys.modelBase(order.id), base, "model/gltf-binary");
     await st.put(keys.modelAnimated(order.id), animated, "model/gltf-binary");
@@ -131,6 +166,35 @@ export function startModelJob(order: repo.Order, hooks: JobHooks) {
     console.error(`[3d] personagem 3D ${order.id} falhou: ${msg}`);
     await hooks.failed(msg);
   });
+}
+
+/**
+ * Pinta o modelo: desenha o boneco cinza de cada lado, a OpenAI pinta (primeiro a frente; depois costas e lados
+ * juntos, com a frente pintada de referência) e as vistas viram a nova textura (JPEG). Vistas já pintadas numa
+ * tentativa anterior são reaproveitadas.
+ */
+async function paint(modelId: string, rigged: Buffer, tpose: Buffer, st: Awaited<ReturnType<typeof storage>>) {
+  const t0 = Date.now();
+  const mesh = readPaintMesh(rigged);
+  const view = async (name: string, deg: number, front?: Buffer) => {
+    const key = keys.modelView(modelId, name);
+    const done = await st.get(key);
+    if (done) return done;
+    const painted = await paintModelView(renderClay(mesh, deg), tpose, name, front);
+    await st.put(key, painted, "image/png");
+    return painted;
+  };
+  const [front, ...rest] = VIEWS;
+  const frontPng = await view(front.name, front.deg);
+  const others = await Promise.all(rest.map((v) => view(v.name, v.deg, frontPng)));
+  const images = [frontPng, ...others];
+  const texture = bakeViews(
+    mesh,
+    decodeImage(baseColorOf(rigged)),
+    VIEWS.map((v, i) => ({ deg: v.deg, weight: v.weight, image: decodeImage(images[i]) })),
+  );
+  console.info(`[3d] pintura do ${modelId} em ${Math.round((Date.now() - t0) / 1000)} s`);
+  return encodeJpeg(texture);
 }
 
 async function need<T>(p: Promise<T | null>, what: string): Promise<T> {
@@ -148,6 +212,8 @@ export function startAnimationsJob(purchase: repo.Order, hooks: JobHooks) {
     const st = await storage();
     let task = model.model_task;
     let fresh = false;
+    // o Tripo devolve cada animação com a textura dele: troca pela pintada (personagens de antes da pintura não têm)
+    const texture = mock() ? null : await st.get(keys.modelTexture(model.id));
     for (const id of purchase.animations ?? []) {
       let glb: Buffer;
       if (mock()) {
@@ -163,6 +229,7 @@ export function startAnimationsJob(purchase: repo.Order, hooks: JobHooks) {
         }
         fresh = true;
         glb = await limited(() => tripo.animation(task, id));
+        if (texture) glb = replaceBaseColor(glb, texture);
       }
       await st.put(keys.animation(model.id, purchase.id, id), glb, "model/gltf-binary");
     }

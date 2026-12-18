@@ -231,13 +231,19 @@ export const keys = {
   // personagem 3D (pedido kind 'model'): tudo na pasta do próprio pedido
   /** A T-pose com a roupa da imagem escolhida (PNG transparente): a entrada do Tripo. */
   tpose: (modelId: string) => `outputs/${modelId}/tpose.png`,
-  /** Modelo 3D com esqueleto (GLB, como saiu do Tripo). */
+  /** Modelo 3D com esqueleto, já com a textura pintada (GLB). */
   model: (modelId: string) => `outputs/${modelId}/modelo-3d.glb`,
+  /** O modelo com esqueleto como saiu do Tripo (antes da pintura): se a pintura falhar, tenta de novo sem pagar o Tripo. */
+  modelTripo: (modelId: string) => `outputs/${modelId}/modelo-3d-tripo.glb`,
+  /** Vista do boneco pintada pela OpenAI (frente, costas, lados). */
+  modelView: (modelId: string, view: string) => `outputs/${modelId}/vistas/${view}.png`,
+  /** A textura de cor pintada (JPEG): vai também nos GLB das animações extras, que vêm do Tripo sem ela. */
+  modelTexture: (modelId: string) => `outputs/${modelId}/textura.jpg`,
   /** O mesmo modelo sem esqueleto: base para refazer o esqueleto se a tarefa do Tripo expirar. */
   modelBase: (modelId: string) => `outputs/${modelId}/modelo-3d-base.glb`,
   /** O modelo com esqueleto + as animações grátis (todas no mesmo GLB, cada uma com o seu nome). */
   modelAnimated: (modelId: string) => `outputs/${modelId}/modelo-3d-animado.glb`,
-  /** Modelo 3D animado (GLB, como saiu do Tripo) de uma animação extra comprada. */
+  /** Modelo 3D animado de uma animação extra comprada (do Tripo, com a textura pintada). */
   animation: (modelId: string, purchaseId: string, animation: string) =>
     `outputs/${modelId}/animacoes/${purchaseId}/${animation}.glb`,
 };

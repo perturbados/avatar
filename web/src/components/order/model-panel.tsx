@@ -88,7 +88,7 @@ export function ModelPanel({ order, onChange }: { order: PublicOrder; onChange: 
             <li>Boneco 3D low poly no estilo PS2, com esqueleto (abre no Blender, Unity, Unreal, Godot).</li>
             <li>{model.free_animations.length} animações prontas: parado, comemorando, aplaudindo, rindo e outras.</li>
             <li>Vídeo de cada animação para baixar e postar.</li>
-            <li>Fica pronto uns 3 minutos depois do pagamento.</li>
+            <li>Fica pronto uns 5 minutos depois do pagamento.</li>
           </ul>
           {order.status === "pending" && (
             <p className="text-xs text-muted-foreground">

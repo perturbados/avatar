@@ -172,3 +172,73 @@ describe("quais imagens viram 3D", async () => {
     expect(can3d({ partner_order_id: null, separate: 0 })).toBe(false);
   });
 });
+
+describe("pintura do personagem 3D pelas vistas", async () => {
+  const { PNG } = await import("pngjs");
+  const { writeGlb } = await import("@/lib/glb");
+  const p3 = await import("@/lib/paint3d");
+
+  /** Um quadrado de frente para +X (como o Tripo exporta), com a textura inteira mapeada e textura cinza. */
+  function quadGlb() {
+    const pos = new Float32Array([0, 0, -0.5, 0, 0, 0.5, 0, 1, 0.5, 0, 1, -0.5]);
+    const nrm = new Float32Array([1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0]);
+    const uv = new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]);
+    const idx = new Uint16Array([0, 1, 2, 0, 2, 3]);
+    const tex = p3.encodeJpeg({ width: 64, height: 64, data: new Uint8Array(64 * 64 * 4).fill(128) });
+    const parts = [pos, nrm, uv, idx].map((a) => Buffer.from(a.buffer));
+    const views: { buffer: number; byteOffset: number; byteLength: number }[] = [];
+    let off = 0;
+    const chunks: Buffer[] = [];
+    for (const b of [...parts, tex]) {
+      views.push({ buffer: 0, byteOffset: off, byteLength: b.length });
+      const pad = (4 - (b.length % 4)) % 4;
+      chunks.push(b, Buffer.alloc(pad));
+      off += b.length + pad;
+    }
+    const json = {
+      asset: { version: "2.0" },
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, indices: 3, material: 0 }] }],
+      materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+      textures: [{ source: 0 }],
+      images: [{ bufferView: 4, mimeType: "image/jpeg" }],
+      accessors: [
+        { bufferView: 0, componentType: 5126, count: 4, type: "VEC3", min: [0, 0, -0.5], max: [0, 1, 0.5] },
+        { bufferView: 1, componentType: 5126, count: 4, type: "VEC3" },
+        { bufferView: 2, componentType: 5126, count: 4, type: "VEC2" },
+        { bufferView: 3, componentType: 5123, count: 6, type: "SCALAR" },
+      ],
+      bufferViews: views,
+      buffers: [{ byteLength: off }],
+    };
+    return writeGlb({ json: json as never, bin: Buffer.concat(chunks) });
+  }
+
+  it("desenha o boneco cinza só onde está o modelo", () => {
+    const mesh = p3.readPaintMesh(quadGlb());
+    const png = PNG.sync.read(p3.renderClay(mesh, 0));
+    const alpha = (x: number, y: number) => png.data[(y * png.width + x) * 4 + 3];
+    expect(alpha(512, 768)).toBe(255); // meio do quadrado
+    expect(alpha(5, 5)).toBe(0); // canto vazio
+    expect(PNG.sync.read(p3.renderClay(mesh, 90)).data.some((v, i) => i % 4 === 3 && v === 255)).toBe(false); // de lado, sem espessura
+  });
+
+  it("cola a vista pintada na textura e troca só a imagem no GLB", () => {
+    const glb = quadGlb();
+    const mesh = p3.readPaintMesh(glb);
+    const red: import("@/lib/paint3d").Rgba = { width: p3.VIEW_W, height: p3.VIEW_H, data: new Uint8Array(p3.VIEW_W * p3.VIEW_H * 4) };
+    for (let i = 0; i < red.data.length; i += 4) red.data.set([220, 20, 20, 255], i);
+    const base = p3.decodeImage(p3.baseColorOf(glb));
+    const tex = p3.bakeViews(mesh, base, [{ deg: 0, weight: 2, image: red }, { deg: 180, weight: 1, image: base }]);
+    const mid = (32 * 64 + 32) * 4;
+    expect(tex.data[mid]).toBeGreaterThan(200); // ficou vermelho
+    expect(tex.data[mid + 1]).toBeLessThan(40);
+
+    const out = p3.replaceBaseColor(glb, p3.encodeJpeg(tex));
+    const again = p3.decodeImage(p3.baseColorOf(out));
+    expect(again.data[mid]).toBeGreaterThan(190);
+    const m2 = p3.readPaintMesh(out);
+    expect(Array.from(m2.pos)).toEqual(Array.from(mesh.pos)); // malha igual
+    expect(Array.from(m2.uv)).toEqual(Array.from(mesh.uv));
+  });
+});
