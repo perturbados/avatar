@@ -133,8 +133,8 @@ export function ResultsPanel({
             {order.is_owner && order.model_price_cents !== null && (
               <>
                 {" "}
-                Quer ele em 3D? Use <strong>Transformar em 3D</strong> na ficha ou em qualquer imagem: o boneco 3D sai
-                com a roupa daquela imagem.
+                Quer ele em 3D? Use <strong>Transformar em 3D</strong> na ficha ou numa imagem com ele sozinho e
+                separado do cenário: o boneco 3D sai com a roupa daquela imagem.
               </>
             )}
           </CardDescription>
@@ -492,7 +492,7 @@ function CustomPoses({
                 <p className="text-xs text-muted-foreground">
                   {separate
                     ? "O personagem fica idêntico ao da ficha e vem também em PNG, sem fundo. Ele fica sempre na frente do cenário."
-                    : "Personagem e cenário feitos juntos: partes do cenário podem ficar na frente dele (dentro de um carro, atrás de uma mesa). Não vem o PNG do personagem, e ele pode mudar um pouco em relação à ficha."}
+                    : "Personagem e cenário feitos juntos: partes do cenário podem ficar na frente dele (dentro de um carro, atrás de uma mesa). Não vem o PNG do personagem, ele pode mudar um pouco em relação à ficha e a imagem não pode virar 3D."}
                 </p>
               </div>
             </div>
@@ -587,13 +587,13 @@ function DuoHint({ me, other }: { me: string | null; other: string | null }) {
       <p className="text-xs text-muted-foreground">
         Os dois saem juntos na mesma imagem. Chame cada um pelo nome na pose
         (ex.: &quot;{me} do lado esquerdo apertando a mão de {other}, do lado
-        direito&quot;).
+        direito&quot;). Imagens a dois não viram 3D.
       </p>
     );
   }
   return (
     <p className="text-xs text-muted-foreground">
-      Os dois saem juntos na mesma imagem. Descreva a pose dos dois (ex.:
+      Os dois saem juntos na mesma imagem (imagens a dois não viram 3D). Descreva a pose dos dois (ex.:
       &quot;os dois de costas um para o outro&quot;). Para chamar cada um pelo
       nome, dê um nome{" "}
       {me
@@ -670,7 +670,8 @@ function CustomPoseCard({ pose, order }: { pose: CustomPose; order: PublicOrder 
         label={label}
         filename={`imagem-${pose.id.slice(0, 8)}.png`}
         ratio={ratio}
-        to3d={<To3dButton order={order} source={pose.id} />}
+        // a dois ou com o personagem junto do cenário: não vira 3D
+        to3d={!pose.partner_order_id && pose.separate ? <To3dButton order={order} source={pose.id} /> : null}
       />
     );
   }

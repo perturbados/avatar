@@ -50,7 +50,8 @@ export default function TermosPage() {
           mesmo valor, {price}.
         </li>
         <li>
-          <strong>Personagem 3D (opcional):</strong> em qualquer imagem do personagem (ou na ficha), o botão
+          <strong>Personagem 3D (opcional):</strong> na ficha ou numa imagem com o personagem sozinho e separado do
+          cenário (imagens a dois ou com o personagem feito junto do cenário não viram 3D), o botão
           &quot;Transformar em 3D&quot; faz, por {formatBRL(MODEL_PRICE_CENTS)}, o personagem em 3D low poly com esqueleto
           (arquivo GLB), com a roupa daquela imagem e {SELECTED_ANIMATIONS.length} animações prontas, com vídeo de cada
           uma. É feito por inteligência artificial logo depois do pagamento e fica pronto em alguns minutos.

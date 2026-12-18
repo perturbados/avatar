@@ -328,6 +328,15 @@ async function chargeChild(user: SessionUser) {
 }
 
 /**
+ * Imagens que não viram 3D: a dois (dois personagens) ou com o personagem feito junto do cenário (sem o
+ * personagem separado, a roupa pode estar escondida pelo cenário).
+ */
+export function can3d(pose: Pick<repo.PoseRequest, "partner_order_id" | "separate">) {
+  return !pose.partner_order_id && pose.separate !== 0;
+}
+const NO_3D_REASON = "Só imagens com o personagem sozinho e separado do cenário podem virar 3D.";
+
+/**
  * "Transformar em 3D": compra o personagem 3D feito a partir de uma imagem do personagem (`source` = "sheet" para
  * a ficha atual, ou o id de uma imagem criada). Se essa imagem já tem um personagem 3D (ou uma compra em aberto),
  * devolve o mesmo pedido em vez de cobrar de novo.
@@ -344,6 +353,7 @@ export async function createModelOrder(user: SessionUser, parent: Order, rawSour
     const pose = typeof rawSource === "string" ? await repo.getPoseRequest(rawSource).catch(() => null) : null;
     if (!pose || pose.order_id !== parent.id || pose.status !== "completed")
       throw new UserError("Escolha uma imagem pronta deste personagem.");
+    if (!can3d(pose)) throw new UserError(NO_3D_REASON);
     source = `pose:${pose.id}`;
   }
   const existing = (await repo.listChildren(parent.id, "model")).find(

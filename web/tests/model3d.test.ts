@@ -163,3 +163,12 @@ describe("pedidos: personagem 3D e animações no banco", async () => {
     expect([o?.status, o?.attempt, o?.model_task, !!o?.model_ready_at]).toEqual(["completed", 2, "task-1", true]);
   });
 });
+
+describe("quais imagens viram 3D", async () => {
+  const { can3d } = await import("@/lib/orders-service");
+  it("só o personagem sozinho e separado do cenário", () => {
+    expect(can3d({ partner_order_id: null, separate: 1 })).toBe(true);
+    expect(can3d({ partner_order_id: "outro-personagem", separate: 1 })).toBe(false);
+    expect(can3d({ partner_order_id: null, separate: 0 })).toBe(false);
+  });
+});

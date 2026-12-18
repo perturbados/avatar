@@ -3,12 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Box, Clapperboard, Download, Loader2, ShoppingCart, Sparkles } from "lucide-react";
+import { Box, Download, Film, Loader2, ShoppingCart, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ANIMATION_LABEL, EXTRA_ANIMATIONS, formatBRL, type Animation } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
+import { BG, canEncodeVideo, exportAnimation, type VideoFormat } from "@/lib/video-export";
 import type { ImageLink, PublicOrder } from "./types";
 
 /** Elemento <model-viewer> (carregado só no navegador). */
@@ -143,26 +144,39 @@ function ReadyModel({ order, onChange }: { order: PublicOrder; onChange: () => P
   const [current, setCurrent] = useState(entries[0]?.key ?? "");
   const entry = entries.find((e) => e.key === current) ?? entries[0] ?? null;
   const viewer = useRef<ModelViewerEl | null>(null);
-  const [recording, setRecording] = useState(false);
+  /** Vídeo sendo feito: o formato e quanto já foi (0 a 1). */
+  const [making, setMaking] = useState<{ format: VideoFormat; done: number } | null>(null);
+  const recording = !!making;
   const generating = order.animation_purchases.some((p) => p.status === "paid" || p.status === "processing");
 
-  async function video() {
-    const mv = viewer.current;
-    if (!mv || !entry) return;
-    setRecording(true);
+  async function video(format: VideoFormat) {
+    if (!entry) return;
+    if (format !== "png" && !canEncodeVideo()) {
+      toast.error("Este navegador não faz o vídeo. Use o Chrome, o Edge ou o Safari, ou baixe os PNGs.");
+      return;
+    }
+    setMaking({ format, done: 0 });
     try {
-      const { blob, ext } = await recordLoop(mv);
+      const { blob, ext } = await exportAnimation(entry.src, entry.anim, format, (done) => setMaking({ format, done }));
+      const suffix = format === "green" ? "-fundo-verde" : format === "webm" || format === "png" ? "-sem-fundo" : "";
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `${order.name?.trim() || "personagem"}-${label(entry.id)}.${ext}`.replace(/\s+/g, "-").toLowerCase();
+      a.download = `${order.name?.trim() || "personagem"}-${label(entry.id)}${suffix}.${ext}`.replace(/\s+/g, "-").toLowerCase();
       a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
     } catch (err) {
       console.error(err);
-      toast.error("Não foi possível gravar o vídeo neste navegador. Tente pelo Chrome.");
+      toast.error("Não foi possível fazer o vídeo neste navegador. Tente pelo Chrome.");
     }
-    setRecording(false);
+    setMaking(null);
   }
+
+  const videoButton = (format: VideoFormat, text: string, primary = false) => (
+    <Button variant={primary ? "default" : "outline"} size="sm" onClick={() => video(format)} disabled={recording}>
+      {making?.format === format ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Film data-icon="inline-start" />}
+      {making?.format === format ? `Fazendo… ${Math.round(making.done * 100)}%` : text}
+    </Button>
+  );
 
   return (
     <div className="space-y-6">
@@ -195,16 +209,26 @@ function ReadyModel({ order, onChange }: { order: PublicOrder; onChange: () => P
             )}
           </div>
           <div className={cn("flex flex-col gap-2 sm:flex-row sm:flex-wrap", !entry && "hidden")}>
-            <Button onClick={video} disabled={recording || !entry}>
-              {recording ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Clapperboard data-icon="inline-start" />}
-              {recording ? "Gravando o vídeo…" : "Baixar vídeo desta animação"}
-            </Button>
             {entry?.download && (
               <Button variant="outline" nativeButton={false} render={<a href={entry.download.download_url} download />}>
                 <Download data-icon="inline-start" />
                 GLB desta animação
               </Button>
             )}
+          </div>
+          <div className={cn("space-y-2 border-t pt-4", !entry && "hidden")}>
+            <p className="text-sm font-medium">Vídeo desta animação</p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              {videoButton("mp4", "Com fundo (MP4)", true)}
+              {videoButton("webm", "Sem fundo (WebM)")}
+              {videoButton("png", "Sem fundo (PNGs)")}
+              {videoButton("green", "Fundo verde (MP4)")}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Sem fundo é só o personagem, para pôr em cima de outro vídeo: o WebM abre no Premiere, DaVinci e After
+              Effects; os PNGs (um por quadro, num .zip) abrem em qualquer editor. No CapCut, use o fundo verde com o
+              recorte por cor (chroma key).
+            </p>
           </div>
           <div className="space-y-2 border-t pt-4">
             <p className="text-sm font-medium">Modelo 3D (GLB)</p>
@@ -302,62 +326,7 @@ function Viewer({
   );
 }
 
-const BG = ["#2a3242", "#141820"];
 const BG_CSS = `radial-gradient(circle at 50% 40%, ${BG[0]}, ${BG[1]})`;
-
-/**
- * Grava a animação atual em vídeo (MP4 quando o navegador grava MP4, senão WebM): uma volta completa
- * (pelo menos 3 s), com o fundo do visualizador, em 720x960.
- */
-async function recordLoop(mv: ModelViewerEl): Promise<{ blob: Blob; ext: string }> {
-  const canvases = [...(mv.shadowRoot?.querySelectorAll("canvas") ?? [])] as HTMLCanvasElement[];
-  const source = canvases.sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
-  if (!source || typeof MediaRecorder === "undefined") throw new Error("sem canvas ou MediaRecorder");
-  const out = document.createElement("canvas");
-  out.width = 720;
-  out.height = 960;
-  const ctx = out.getContext("2d")!;
-  const grad = ctx.createRadialGradient(360, 384, 40, 360, 384, 760);
-  grad.addColorStop(0, BG[0]);
-  grad.addColorStop(1, BG[1]);
-
-  const types = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
-  const mime = types.find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
-  const stream = out.captureStream(30);
-  const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 4_000_000 } : undefined);
-  const chunks: Blob[] = [];
-  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-
-  const duration = Math.max(0.5, mv.duration || 2);
-  const loops = Math.max(1, Math.ceil(3 / duration));
-  const total = Math.min(30, duration * loops) * 1000;
-
-  let alive = true;
-  const draw = () => {
-    if (!alive) return;
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, out.width, out.height);
-    // o canvas do visualizador tem a mesma proporção (3:4); ajusta pelo lado que couber
-    const s = Math.min(out.width / source.width, out.height / source.height);
-    const w = source.width * s;
-    const h = source.height * s;
-    ctx.drawImage(source, (out.width - w) / 2, (out.height - h) / 2, w, h);
-    requestAnimationFrame(draw);
-  };
-  mv.currentTime = 0;
-  mv.play();
-  draw();
-  rec.start(250);
-  await new Promise((r) => setTimeout(r, total));
-  alive = false;
-  await new Promise<void>((r) => {
-    rec.onstop = () => r();
-    rec.stop();
-  });
-  stream.getTracks().forEach((t) => t.stop());
-  const type = rec.mimeType || mime || "video/webm";
-  return { blob: new Blob(chunks, { type }), ext: type.includes("mp4") ? "mp4" : "webm" };
-}
 
 /** Compra de animações extras (geradas sob medida para o personagem). */
 function BuyAnimations({ order, onChange }: { order: PublicOrder; onChange: () => Promise<unknown> }) {
